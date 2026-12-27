@@ -26,7 +26,10 @@ def make_siren(path, seconds=30, rate=44100):
 
 
 def pactl(*args):
-    return subprocess.run(['pactl', *args], capture_output=True, text=True, timeout=5).stdout
+    try:
+        return subprocess.run(['pactl', *args], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ''
 
 
 def speaker():
@@ -36,9 +39,10 @@ def speaker():
 
 
 class Sound:
-    def __init__(self, folder, log, volume=100):
-        self.folder, self.log, self.volume = folder, log, volume
+    def __init__(self, folder, log, trouble, volume=100):
+        self.folder, self.log, self.trouble, self.volume = folder, log, trouble, volume
         self.proc, self.lock = None, threading.Lock()
+        self.stopped = None         # the player that was stopped on purpose
 
     def siren(self):
         file = self.folder / 'siren.wav'
@@ -59,6 +63,7 @@ class Sound:
                                    capture_output=True, timeout=120)
                 except (OSError, subprocess.SubprocessError) as e:
                     self.log(f'voice: {(getattr(e, "stderr", "") or str(e))[-300:]}')
+                    self.trouble('The voice does not work: nothing was said. The siren may still work.')
                     return
             self._play(out)
         threading.Thread(target=work, name='say', daemon=True).start()
@@ -69,6 +74,7 @@ class Sound:
 
     def stop(self):
         if self.on:
+            self.stopped = self.proc
             self.proc.terminate()
 
     def _start(self, file):
@@ -84,10 +90,11 @@ class Sound:
                 pactl('set-sink-mute', sink, '0')
                 pactl('set-sink-volume', sink, f'{self.volume}%')
                 self.proc = subprocess.Popen(['pw-play', '--target', sink, str(file)])
-                self.proc.wait(120)
+                if self.proc.wait(120) and self.stopped is not self.proc:
+                    raise OSError(f'pw-play ended with {self.proc.returncode}')
             except (OSError, subprocess.SubprocessError) as e:
-                self.log(f'sound: {e}')
                 self.stop()
+                self.trouble(f'The laptop’s speaker does not work ({e}).')
             finally:
                 if before:
                     pactl('set-sink-volume', sink, f'{before[1]}%')

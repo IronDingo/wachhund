@@ -16,6 +16,7 @@ messages and copies away. No sound is ever recorded.
 import collections
 import contextlib
 import http.client
+import itertools
 import json
 import os
 import queue
@@ -24,6 +25,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 import traceback
@@ -43,7 +45,11 @@ DISPLAY_OFF = 7         # locking turns the display off after five seconds: that
 LOOK_EVERY = 0.12       # seconds between two looks for movement
 DETECT_EVERY = 0.3      # seconds between two looks for people while something moves
 SURE = 0.85             # one look is enough above this score, otherwise it takes two
-FOLLOW_UPS = (4, 12)    # more photos so many seconds after an alarm, in case the clip never makes it out
+FOLLOW_UPS = (4, 12)    # silent photos so many seconds after an alarm, in case the clip never makes it out
+STILL = 300             # whoever stays rings again every so many seconds
+NEW_VISIT = 60          # nobody seen for so long: the next one is a new alarm, even if something kept moving
+RESTLESS = 30           # movement without a person that goes on for so long gets its silent photo at once
+SAME_VIEW = 0.5         # below this likeness the camera looks at something else
 
 HELP = """/arm – switch on: locks the laptop, 60 seconds to leave (“/arm now” = at once)
 /disarm – switch off, the camera is closed (unlocking the laptop does the same)
@@ -67,11 +73,14 @@ WORDS = {'person': '🚨 Person', 'dark': '🚨 Movement in the dark', 'dog': '�
 @dataclass
 class Event:
     start: float                                        # clock time
+    began: float                                        # the same, monotonic
     last: float                                         # the last movement or person (monotonic)
     clip: object = None
     kind: str = 'movement'
-    alarm_at: float = 0.0                               # 0 = no alarm (yet)
-    follow: list = field(default_factory=lambda: list(FOLLOW_UPS))
+    alarmed: bool = False                               # was there an alarm?
+    alarm_at: float = 0.0                               # the last one; 0 = the next person is a new one
+    follow: object = None                               # when more photos are due, in seconds after the alarm
+    due: float = 0.0                                    # the next of them
     sightings: list = field(default_factory=list)       # when a person was seen (monotonic)
     peak: tuple = (0.0, None)                           # the picture with the most movement
     clips: list = field(default_factory=list)           # names, for the diary
@@ -81,7 +90,7 @@ class Event:
 
     def entry(self):
         """Its line in the diary."""
-        return {'start': self.start, 'end': time.time(), 'kind': self.kind, 'alarm': bool(self.alarm_at),
+        return {'start': self.start, 'end': time.time(), 'kind': self.kind, 'alarm': self.alarmed,
                 'clips': self.clips, 'photo': self.photo}
 
 
@@ -101,16 +110,17 @@ class Wachhund:
         self.recordings, self.states = home / 'recordings', home / 'state'
         for d in (self.recordings, self.states):
             d.mkdir(exist_ok=True, mode=0o700)
+        self.ram = util.ram(home)
         self.orders = queue.Queue()
         test = cfg.get('test', {})                      # other addresses, for the tests
         token, chat = credentials(test.get('credentials', '~/.config/telegram/credentials.env'))
-        self.bot = Bot(token, chat, self.states / 'outbox', self.orders, log,
+        self.bot = Bot(token, chat, self.states / 'outbox', self.ram / 'outbox', self.orders, log,
                        test.get('telegram', 'https://api.telegram.org'))
         self.cam = Camera(cfg['camera'], PRE_ROLL + 4)
         self.motion, self.detector = Motion(), Detector()
-        self.sound = Sound(self.states, log, test.get('volume', 100))
+        self.sound = Sound(self.ram, log, lambda text: self.trouble('sound', text), test.get('volume', 100))
         self.topic = topic(self.states / 'ntfy-topic')
-        self.outage = Outage(self.topic, log, test.get('ntfy', 'https://ntfy.sh'))
+        self.outage = Outage(self.topic, log, self.bot.well, test.get('ntfy', 'https://ntfy.sh'))
         self.backup = Backup(home, test.get('proton', HERE / 'bin/proton-drive'), cfg['backup']['folder'],
                              cfg['backup']['keep_days'], log, lambda text: self.tell(text, loud=True))
         self.awake = util.StayAwake()
@@ -123,12 +133,17 @@ class Wachhund:
         self.event = None
         self.count = []                                 # (clock time, kind) since it was armed
         self.muted_until = 0.0                          # clock time
+        self.missed = collections.deque(maxlen=50)      # what he would have been told meanwhile: (words, loud?, photo)
         self.told_at = 0.0                              # the last message (clock time)
         self.louds = {}                                 # when each kind of alarm last rang (monotonic)
         self.looked = self.detected = self.ticked = self.tidied = self.kicked = 0.0
         self.check_until = 0.0                          # look for people even without movement until then
         self.lights = collections.deque(maxlen=40)      # (brightness, picture) of the last seconds
         self.blind, self.turned = False, None
+        self.same, self.fresh_at = b'', 0.0             # the last picture, and when it was a new one (monotonic)
+        self.alive = 0                                  # how many new ones in a row
+        self.view, self.view_at = b'', 0.0              # the calm room, and when it was taken (monotonic)
+        self.jumped = 0.0                               # the last jump of the light (monotonic)
         self.look_until = self.look_limit = 0.0         # someone looks although it is off
         self.wants = []                                 # photos asked for: (from when, give up at, reply)
         self.extra = None                               # a clip asked for: (clip, until, reply)
@@ -193,6 +208,7 @@ class Wachhund:
         if callable(order.data):                        # from a thread of my own, never from outside
             order.data()
         elif order.name.isidentifier() and (act := getattr(self, f'do_{order.name}', None)):
+            self.log(f'{order.name}, from {order.by}')
             act(order)
         else:
             order.reply(f'I don’t know “{order.name[:30]}”.\n\n{HELP}')
@@ -211,6 +227,12 @@ class Wachhund:
             self.check_lock()
         if self.mode == 'armed':
             self.guard(now)
+        if self.missed and time.time() >= self.muted_until:
+            words, rings, photos = zip(*self.missed, strict=True)
+            self.missed.clear()
+            part = f' (the last 7 of {len(words)})' if len(words) > 7 else ''       # it has to fit under a photo
+            self.tell(f'🔔 While I was muted{part}:\n' + '\n'.join(words[-7:]), loud=any(rings),
+                      photo=next(filter(None, photos), None))
         for want in [w for w in self.wants if now > w[1]]:
             self.wants.remove(want)
             want[2](f'📷 No picture: {self.why_dark()}.')
@@ -235,10 +257,6 @@ class Wachhund:
             want[2](f'📷 {stamp(f.wall)}', photo=f.jpeg)
         if self.mode != 'armed':
             return
-        if self.cam_down:
-            self.cam_down, self.warm = False, None
-            self.motion.reset()
-            self.tell('📷 The camera is back.', photo=f.jpeg)
         if f.t < self.settled:
             return
         if self.warm is None:
@@ -249,25 +267,53 @@ class Wachhund:
 
     def watch(self, f):
         look = self.motion(f.jpeg)
-        if look is None or f.t < self.warm:
+        if look is None or f.jpeg == self.same:         # broken, or it hangs: a live picture always has new noise
+            return
+        self.alive = self.alive + 1 if f.t - self.fresh_at < 1 else 1
+        self.same, self.fresh_at = f.jpeg, f.t
+        if self.cam_down:
+            if self.alive < 10:                         # some cameras send one still picture after every start
+                return
+            self.cam_down, self.warm = False, f.t + WARM_UP
+            self.motion.reset()
+            self.tell('📷 The camera is back.', photo=f.jpeg)
+        if f.t < self.warm:
             return
         if self.announce:
             self.introduce(f, look)
         if look.jump:
-            self.check_until = f.t + 2
+            self.check_until, self.jumped = f.t + 2, f.t
+        elif self.jumped and f.t - self.jumped > 2:
+            self.jumped = 0.0
+            self.check_view(f)
         if look.moving:
             ev = self.event or self.begin(f)
             ev.last = f.t
             if look.share > ev.peak[0]:
                 ev.peak = (look.share, f)
-            if self.blind and not ev.alarm_at:          # too dark to recognise anyone: movement is enough
-                self.alarm(ev, 'dark', f, brighter(decode(f)), 300)
+            if f.t - ev.began > RESTLESS:
+                self.quiet_word(ev)
+            if self.blind and (not ev.alarm_at or f.t - ev.alarm_at > STILL):   # movement will do
+                self.alarm(ev, 'dark', f, brighter(decode(f)), STILL - 10)
         if (self.event or f.t < self.check_until) and f.t - self.detected >= DETECT_EVERY:
             self.detected = f.t
             self.look_for_people(f)
         self.check_light(look, f)
         if self.event and f.t - self.event.last > QUIET:
             self.finish()
+            self.check_view(f)
+        if not (self.event or self.blind or self.jumped) and f.t - self.view_at > 10:
+            self.view, self.view_at = f.jpeg, f.t
+
+    def check_view(self, f):
+        """After a jump of the light and after an event: does the camera still look at the same room?"""
+        from motion import alike
+        if self.blind:
+            return
+        if self.view and alike(self.view, f.jpeg) < SAME_VIEW:
+            self.tell(f'🔀 The camera sees something else now, {stamp(f.wall)}: someone moved the laptop, or the light '
+                      'changed completely.', photo=f.jpeg, loud=self.may_ring('view', 300))
+        self.view, self.view_at = f.jpeg, f.t
 
     def look_for_people(self, f):
         img = decode(f)
@@ -278,22 +324,27 @@ class Wachhund:
         people = [h for h in hits if h.label == 'person']
         ev = self.event
         if not people:
-            if ev and hits and not ev.alarm_at:
+            if ev and hits and not ev.alarmed:
                 ev.kind = hits[0].label                 # a dog or a cat
             return
         ev = ev or self.begin(f)
+        if ev.alarm_at and ev.sightings and f.t - ev.sightings[-1] > NEW_VISIT:
+            ev.alarm_at, ev.sent = 0.0, 0
         ev.last = f.t
         ev.sightings = [t for t in ev.sightings if f.t - t < 1.5] + [f.t]
         if not (ev.alarm_at and ev.kind == 'person'):
             if people[0].score >= SURE or len(ev.sightings) >= 2:
                 self.alarm(ev, 'person', f, draw(img, people), 60)
-        elif ev.follow and f.t - ev.alarm_at >= ev.follow[0]:
-            ev.follow.pop(0)
-            self.tell(f'Still there, {stamp(f.wall)}', photo=jpeg(draw(img, people)))
+        elif f.t - ev.alarm_at >= ev.due:
+            stays, ev.due = ev.due >= STILL, next(ev.follow)
+            self.tell(f"{'🚨 ' if stays else ''}Still there, {stamp(f.wall)}", photo=jpeg(draw(img, people)),
+                      loud=stays)
 
     def alarm(self, ev, kind, f, img, gap):
         """The message that rings: at most once in `gap` seconds for each kind, otherwise it comes silently."""
-        ev.kind, ev.alarm_at = kind, f.t
+        ev.kind = 'person' if ev.kind == 'person' else kind
+        ev.alarmed, ev.alarm_at, ev.follow = True, f.t, itertools.chain(FOLLOW_UPS, itertools.count(STILL, STILL))
+        ev.due = next(ev.follow)
         picture = jpeg(img)
         self.tell(f'{WORDS[kind]}, {stamp(f.wall)}', photo=picture, loud=self.may_ring(kind, gap), buttons=[
             [*self.live(), ('🔓 Disarm', 'disarm')],
@@ -342,7 +393,7 @@ class Wachhund:
     def begin(self, f):
         """An event starts, with the seconds before it."""
         frames = [p for p in self.cam.frames() if p.seq <= f.seq and f.t - p.t <= PRE_ROLL] or [f]
-        ev = self.event = Event(f.wall, f.t)
+        ev = self.event = Event(f.wall, f.t, f.t)
         self.next_clip(ev, frames[0])
         for p in frames:
             ev.clip.add(p)
@@ -366,14 +417,18 @@ class Wachhund:
         self.diary.append(ev.entry())
         with survive('diary'), open(self.diary_file, 'a', encoding='utf-8') as file:
             file.write(json.dumps(ev.entry()) + '\n')
+        self.quiet_word(ev)
+
+    def quiet_word(self, ev):
+        """Movement without a person: a silent photo now and then."""
         gap = self.cfg['alerts']['quiet_every_minutes'] * 60
-        if not ev.alarm_at and gap and ev.peak[1] and self.may_ring('quiet', gap):
+        if not ev.alarmed and gap and ev.peak[1] and self.may_ring('quiet', gap):
             self.tell(f'{WORDS[ev.kind]}, {stamp(ev.start)}', photo=ev.peak[1].jpeg)
 
     def clip_done(self, ev, clip):
         if clip.error:
             self.trouble('clip', f'A clip could not be saved: {clip.error}')
-        elif ev.alarm_at:
+        elif ev.alarmed:
             self.ship(ev, clip)
         else:
             ev.ready.append(clip)
@@ -417,6 +472,7 @@ class Wachhund:
         self.lights.clear()
         self.louds.clear()
         self.blind, self.turned, self.cam_down, self.low = False, None, False, False
+        self.view, self.jumped, self.fresh_at = b'', 0.0, time.monotonic()
         (self.plugged, self.level), self.lid = util.power(), util.lid_closed()
         self.awake.hold(True)
         self.outage.set(True)
@@ -453,7 +509,7 @@ class Wachhund:
 
     def guard(self, now):
         last = self.cam.last()
-        picture = last.jpeg if last else None
+        picture = last.jpeg if last and now - last.t < 5 else None      # never an old one as if it were now
         plugged, level = util.power()
         if self.plugged and not plugged:
             self.tell(f'🔌 Power gone, {stamp()}: unplugged, or a power cut. Battery {level} %; it is worn out and '
@@ -471,18 +527,27 @@ class Wachhund:
 
         if self.event and now - self.event.last > QUIET + 5:
             self.finish()                               # no pictures any more, so nothing else would end it
-        if self.cam.silent_for() > 8:
+        silent = self.cam.silent_for() > 8
+        if silent or now - self.fresh_at > 60:
             if not self.cam_down:
                 self.cam_down = True
-                self.tell(f'📷 The camera gives no picture ({self.why_dark()}). I keep trying.', loud=True)
-            if now - self.kicked > 15:
+                self.tell(f'📷 The camera gives no picture ({self.why_dark()}). I keep trying.' if silent else
+                          '📷 The camera has given no new picture for a minute: it hangs. I keep trying.', loud=True)
+            if now - self.kicked > (15 if silent else 120):
                 self.kicked = now
                 self.cam.restart()
+
+        if (self.outage.failing and time.time() - self.outage.failing > 120 and self.bot.lost_at is None
+                and self.may_ring('outage', 6 * 3600)):
+            self.tell('📡 ntfy.sh does not answer, so the alarm for when the laptop itself is gone is not set. I keep '
+                      'trying; everything else works.', loud=True)
 
         today, hour = time.strftime('%Y-%m-%d'), time.localtime().tm_hour
         if (hour == self.cfg['alerts']['daily_photo_hour'] and self.daily != today
                 and time.time() - max(self.since, self.told_at) > 6 * 3600):
             self.daily = today
+            if self.cam_down or self.event:
+                return self.tell(self.status(), loud=self.cam_down)
             self.tell(f"All quiet. Armed since {time.strftime('%a %H:%M', time.localtime(self.since))}.", photo=picture)
 
     def why_dark(self):
@@ -495,6 +560,8 @@ class Wachhund:
         if self.event:
             self.finish()
         was, self.mode, self.announce = self.mode, 'off', ''
+        self.look_until = 0.0                           # off means closed, even if the live page is still open
+        self.wants.clear()
         self.awake.hold(False)
         self.outage.set(False)
         since, self.since = self.since, time.time()
@@ -513,6 +580,7 @@ class Wachhund:
             return o.reply(f"Already armed since {time.strftime('%a %H:%M', time.localtime(self.since))}.")
         delay = 0 if o.arg.lower() in ('now', '0', 'jetzt') else self.cfg['arming']['delay_seconds']
         self.mode, self.arm_at, self.lock_seen, self.unlocked = 'arming', time.monotonic() + delay, False, 0
+        self.muted_until = 0.0
         self.awake.hold(True)
         self.save()
         if self.cfg['arming']['lock_screen']:
@@ -524,7 +592,10 @@ class Wachhund:
     def do_disarm(self, o):
         if self.mode == 'off':
             return o.reply('I’m off already. The camera is closed.')
-        o.reply(self.go_off())
+        text = self.go_off('' if o.by == 'Telegram' else f'from {o.by}')
+        o.reply(text)
+        if o.by != 'Telegram':
+            self.tell(text)                             # the chat always tells the whole story
 
     def do_photo(self, o):
         """At once if the camera runs, otherwise it opens for three seconds."""
@@ -588,17 +659,18 @@ class Wachhund:
         o.reply('🗣 Saying it in a few seconds.')
 
     def do_phone(self, o):
-        o.reply('📱 <b>The alarm for when the laptop itself is gone</b> (stolen, switched off, no power or '
-                'internet). Once, two minutes:\n\n1. Install the app “ntfy” from the App Store.\n2. In the app: +, then this '
-                f'topic (tap to copy):\n<code>{self.topic}</code>\n3. Allow notifications.\n\nThen press the button and '
-                'close this chat: within two minutes ntfy must ring.',
+        o.reply('📱 <b>The alarm for when the laptop itself is gone</b> (stolen, switched off, no power or internet). '
+                'Once, two minutes:\n\n1. Install the app “ntfy” from the App Store.\n2. In the app: +, then this '
+                f'topic (tap to copy):\n<code>{self.topic}</code>\n3. Allow notifications.\n\nThen press the button '
+                'and close this chat: within two minutes ntfy must ring.',
                 parse_mode='HTML', buttons=[[('Test it', 'outage')]])
 
     def do_outage(self, o):
         """A real run of the dead man's switch: a warning that nobody pushes back."""
-        ok = self.outage.test()
-        o.reply('A test warning is on its way. ntfy rings in about a minute.' if ok else
-                'ntfy.sh did not answer. Try again in a minute.')
+        def work():                                     # ntfy may be slow, and the watch must go on
+            o.reply('A test warning is on its way. ntfy rings in about a minute.' if self.outage.test() else
+                    'ntfy.sh did not answer. Try again in a minute.')
+        threading.Thread(target=work, name='outage test', daemon=True).start()
 
     def do_backup(self, o):
         self.backup.wake.set()
@@ -615,11 +687,13 @@ class Wachhund:
         """The button that opens the live page, if there is one: Telegram refuses a message with a bad address."""
         return [('👁 Live', f'https://{self.web_host}/')] if self.owner else []
 
-    def tell(self, text, **more):
-        """A message of my own accord; nothing while muted."""
+    def tell(self, text, loud=False, **more):
+        """A message of my own accord. While muted I only keep its first line, for when the mute ends."""
         if time.time() >= self.muted_until:
             self.told_at = time.time()
-            self.bot.send(text, **more)
+            self.bot.send(text, loud=loud, **more)
+        elif 'video' not in more:
+            self.missed.append((text.split('\n')[0], loud, more.get('photo') if loud else None))
 
     def may_ring(self, kind, gap):
         now = time.monotonic()
@@ -636,7 +710,8 @@ class Wachhund:
 
     def status(self):
         since = time.strftime('%a %H:%M', time.localtime(self.since))
-        head = {'armed': f'🟢 Armed since {since}', 'off': '⚪ Off, the camera is closed',
+        looking = 'open while you look' if self.cam.wanted else 'closed'
+        head = {'armed': f'🟢 Armed since {since}', 'off': f'⚪ Off, the camera is {looking}',
                 'arming': f'⏳ Armed in {max(0, round(self.arm_at - time.monotonic()))} seconds'}[self.mode]
         lines = [head]
         if self.mode == 'armed':
@@ -652,9 +727,10 @@ class Wachhund:
         lines.append(f'Recordings: {len(files)} files, {used / 1e6:.0f} MB; {free / 1e9:.0f} GB of disk free')
         lines.append(f'Backup: {self.backup.status()}')
         if self.mode == 'armed':
-            ok = self.outage.last_ok
-            lines.append('Outage alarm: '
-                         + (f'set, last sign of life {stamp(ok, False)}' if ok else 'ntfy not reached yet'))
+            lines.append('Outage alarm: ' + (
+                f'set, last sign of life {stamp(self.outage.last_ok, False)}' if self.outage.ready() else
+                'NOT set, ntfy.sh does not answer' if self.outage.failing else
+                'NOT set yet' if self.bot.well() else 'NOT set, Telegram can’t be reached'))
         if n := self.bot.waiting():
             lines.append(f'Messages waiting: {n}')
         return '\n'.join(lines)
@@ -691,19 +767,22 @@ class Wachhund:
         return sorted(out)
 
     def tidy(self):
-        """The oldest recordings go when they are too many, too old, or the disk runs full."""
+        """The oldest recordings go when they are too many, too old, or the disk runs full; those of alarms go last."""
         cfg, now = self.cfg['storage'], time.time()
-        held = self.bot.held()
+        sending, copying = self.bot.held(), self.backup.held()
+        alarms = {str(self.recordings / name) for e in self.diary if e['alarm'] for name in (*e['clips'], e['photo'])}
         files = self.files()
         used, free = sum(size for _, size, _ in files), shutil.disk_usage(self.recordings).free
-        for changed, size, p in files:
-            age = (now - changed) / 86400
-            if not (used > cfg['max_gb'] * 1e9 or age > cfg['keep_days'] or free < 0.5e9
-                    or (free < cfg['min_free_gb'] * 1e9 and age > 2)):
-                break
-            if str(p) not in held and age > 0.01:       # never what is still being written or sent
-                p.unlink(missing_ok=True)
-                used, free = used - size, free + size
+        for changed, size, p in sorted(files, key=lambda f: (str(f[2]) in alarms, f[0])):
+            age, tight = (now - changed) / 86400, free < cfg['min_free_gb'] * 1e9
+            if not (used > cfg['max_gb'] * 1e9 or age > cfg['keep_days'] or free < 0.5e9 or (tight and age > 2)):
+                continue
+            if str(p) in sending or age < 0.01 or (str(p) in copying and not tight):
+                continue                                # still being written, sent or copied
+            if str(p) in copying:
+                self.trouble('copies', 'The disk is too full: recordings had to go before they were copied to Proton.')
+            p.unlink(missing_ok=True)
+            used, free = used - size, free + size
         if not self.owner:                              # Tailscale wasn't up yet when I started
             self.owner, self.web_host = tailscale()
         for d in self.recordings.iterdir():
@@ -713,9 +792,10 @@ class Wachhund:
             self.trouble('disk', f'The laptop’s disk is full ({free / 1e9:.1f} GB free): new clips may fail.')
 
     def save(self):
-        with survive('state'):
-            util.save(self.states / 'state.json', {'mode': self.mode, 'since': self.since,
-                                                   'lock_seen': self.lock_seen, 'boot': util.boot_id()})
+        for folder in (self.ram, self.states):          # in memory as well: the disk may be full
+            with survive('state'):
+                util.save(folder / 'state.json', {'mode': self.mode, 'since': self.since, 'lock_seen': self.lock_seen,
+                                                  'boot': util.boot_id(), 'at': time.time()})
 
     def restore(self):
         """After a restart: carry on as before, and rescue clips that were cut off."""
@@ -725,7 +805,8 @@ class Wachhund:
                     self.diary.append(json.loads(line))
                 except ValueError:
                     continue
-        old = util.load(self.states / 'state.json', {})
+        found = [s for d in (self.states, self.ram) if (s := util.load(d / 'state.json', {}))]
+        old = max(found, key=lambda s: s.get('at', 0), default={})      # the newest one
         if old.get('mode') in ('armed', 'arming'):
             if old.get('boot') == util.boot_id():
                 self.lock_seen = old.get('lock_seen', False)
@@ -742,15 +823,23 @@ class Wachhund:
 
     def rescue(self, cut):
         from camera import to_mp4
+        broken = 0
         for mkv in cut:
+            if not mkv.exists():
+                continue
             try:
                 to_mp4(mkv)
             except (OSError, subprocess.SubprocessError):
-                mkv.rename(mkv.with_suffix('.broken'))
+                broken += 1
+                with survive('rescue'):
+                    mkv.rename(mkv.with_suffix('.broken'))
                 continue
             self.backup.add(mkv.with_suffix('.mp4'))
             self.tell(f'🎞 A clip that was cut off: {mkv.parent.name}, {mkv.stem[:2]}:{mkv.stem[2:4]}:{mkv.stem[4:6]}',
                       video=mkv.with_suffix('.mp4'))
+        if broken:
+            self.trouble('rescue', f'{broken} clip(s) were cut off and can’t be repaired. They stay in the recordings '
+                                   'folder, with the ending .broken.')
 
     def shut_down(self):
         """systemd stops me: finish the clip, and say so if I was on guard."""
@@ -761,7 +850,8 @@ class Wachhund:
             self.tell(f'⚠️ I’m being stopped while armed, {stamp()}: the laptop shuts down, or I restart.', loud=True)
         if clip:
             clip.join(8)
-        self.take()
+        while self.take():
+            pass
         end = time.monotonic() + 4
         while self.bot.waiting('now') and time.monotonic() < end:
             time.sleep(0.2)

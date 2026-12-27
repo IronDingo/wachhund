@@ -39,6 +39,13 @@ def survive(what):
         log(f'{what}: {e}')
 
 
+def ram(home):
+    """A folder in memory that belongs to this home: it works on a full disk and outlives a restart of the program."""
+    path = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / f'wachhund-{home.stat().st_ino}'
+    path.mkdir(exist_ok=True, mode=0o700)
+    return path
+
+
 def load(path, default):
     try:
         return json.loads(path.read_text(encoding='utf-8'))
@@ -115,7 +122,8 @@ def lock_screen():
 
 
 class StayAwake:
-    """While held, neither the lid nor anything else can put the laptop to sleep."""
+    """While held, neither the lid nor anything else can put the laptop to sleep. It ends with this program, however
+    that dies: `cat` waits at a pipe that closes then."""
 
     def __init__(self):
         self.proc = None
@@ -124,7 +132,10 @@ class StayAwake:
         running = self.proc and self.proc.poll() is None
         if on and not running:
             self.proc = subprocess.Popen(['systemd-inhibit', '--what=sleep:handle-lid-switch', '--who=Wachhund',
-                                          '--why=guards the flat', '--mode=block', 'sleep', 'infinity'])
+                                          '--why=guards the flat', '--mode=block', 'cat'], stdin=subprocess.PIPE)
         elif not on and running:
-            self.proc.terminate()
-            self.proc.wait(5)
+            self.proc.stdin.close()
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()

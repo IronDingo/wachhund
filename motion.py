@@ -28,6 +28,13 @@ def grey(jpeg):
     return img
 
 
+def alike(jpeg, other):
+    """Do two pictures show the same view, whatever the light? Measured: the same room 0.7 to 1, another view below 0.5;
+    two bare surfaces can't be told apart."""
+    a, b = (cv2.GaussianBlur(grey(x), (15, 15), 0) for x in (jpeg, other))
+    return float(cv2.matchTemplate(a, b, cv2.TM_CCOEFF_NORMED)[0, 0])
+
+
 class Motion:
     def __init__(self):
         self.reset()

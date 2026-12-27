@@ -166,13 +166,15 @@ class Camera:
 class Clip(threading.Thread):
     """One piece of video. Pictures go in as they come, a steady stream comes out, with the time burnt in.
     `done(clip)` is called from this thread when the MP4 is ready or failed (`clip.error`)."""
+    given = collections.deque(maxlen=50)        # names in use: ffmpeg opens its file only seconds later
 
     def __init__(self, folder, first, fps, done):
         super().__init__(name='clip', daemon=True)
         name = time.strftime('%H%M%S', time.localtime(first.wall))
         self.mkv = next(p for i in range(100)
-                        if not (p := folder / f"{name}{f'-{i}' if i else ''}.mkv").exists()
-                        and not p.with_suffix('.mp4').exists())
+                        if (p := folder / f"{name}{f'-{i}' if i else ''}.mkv") not in self.given
+                        and not p.exists() and not p.with_suffix('.mp4').exists())
+        self.given.append(self.mkv)
         self.path = self.mkv.with_suffix('.mp4')
         self.step, self.done = 1 / fps, done
         self.start_t, self.start_wall = first.t, first.wall

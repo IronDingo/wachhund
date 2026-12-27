@@ -23,7 +23,7 @@ TYPES = {'mp4': 'video/mp4', 'jpg': 'image/jpeg'}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    protocol_version = 'HTTP/1.1'
+    # HTTP/1.0 on purpose: one request per connection, so nothing can hide a second one behind the first
     server_version, sys_version = 'Wachhund', ''
     timeout = 60
 
@@ -46,6 +46,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Cross-Origin-Resource-Policy', 'same-origin')
         for k, v in headers.items():
             self.send_header(k.replace('_', '-'), v)
         self.end_headers()
@@ -62,6 +63,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                Content_Security_Policy="default-src 'none'; img-src 'self' blob:; media-src 'self'; "
                                                        "connect-src 'self'; style-src 'unsafe-inline'; "
                                                        "script-src 'unsafe-inline'; frame-ancestors 'none'")
+        if self.headers.get('Sec-Fetch-Site') in ('cross-site', 'same-site'):
+            return self.answer(403, b'no')              # another website must not even learn whether the camera is on
         if url.path == '/state':
             return self.answer(200, json.dumps(app.state()).encode(), 'application/json')
         if url.path == '/now.jpg':
@@ -107,13 +110,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         name = self.path.lstrip('/')
         if not self.allowed() or self.headers.get('X-Wachhund') != '1':
             return self.answer(403, b'no')
+        by = 'the laptop' if self.server.local else 'the live page'
         if name in BY_TELEGRAM:
-            self.server.app.orders.put(Order(name, arg, self.server.app.bot.send))
+            self.server.app.orders.put(Order(name, arg, self.server.app.bot.send, by=by))
             return self.answer(200, b'It comes on Telegram.')
         if name not in ORDERS:
             return self.answer(404, b'no such order')
         back = queue.Queue()
-        self.server.app.orders.put(Order(name, arg, lambda text, **more: back.put(text)))
+        self.server.app.orders.put(Order(name, arg, lambda text, **more: back.put(text), by=by))
         try:
             self.answer(200, back.get(timeout=15).encode())
         except queue.Empty:

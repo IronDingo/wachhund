@@ -1,12 +1,12 @@
 # what it sees, and its memory (with the secret ntfy topic): never leaves this laptop through git
-recordings/
-state/
+recordings
+state
 *.env
 # setup.sh fetches these
-.venv/
-models/
+.venv
+models
 bin/proton-drive
 # leftovers
-__pycache__/
-.ruff_cache/
+__pycache__
+.ruff_cache
 *.part

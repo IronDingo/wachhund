@@ -26,7 +26,7 @@ class Backup:
         self.on = home / 'state' / 'proton-on'      # there once he has signed in
         self.lock = threading.Lock()
         self.wake = threading.Event()
-        self.problem = ''
+        self.problem, self.failures, self.since = '', 0, 0.0        # the trouble, how often in a row, since when
         self.made = set()                           # folders known to exist in Drive
 
     def start(self):
@@ -43,15 +43,23 @@ class Backup:
             f.writelines(f'{p.relative_to(self.home)}\n' for p in paths)
         self.wake.set()
 
-    def _done(self, line):
+    def _done(self, line, again=False):
+        """Take a file off the list, or put it at the end: the others get their turn first."""
         with self.lock:
             rest = self._read()
             rest.remove(line)
-            self.list.write_text(''.join(f'{x}\n' for x in rest), encoding='utf-8')
+            rest += [line] * again
+            part = self.list.with_suffix('.part')       # on a full disk the old list stays whole
+            part.write_text(''.join(f'{x}\n' for x in rest), encoding='utf-8')
+            part.replace(self.list)
 
     def waiting(self):
         with self.lock:
             return self._read()
+
+    def held(self):
+        """Files that still wait for their copy."""
+        return {str(self.home / line) for line in self.waiting()} if self.on.exists() else set()
 
     def status(self):
         if not self.on.exists():
@@ -110,23 +118,33 @@ class Backup:
             try:
                 if file.exists():
                     self.upload(file)
+                else:
+                    self.log(f'backup: {line} was gone before it was copied')
                 self._done(line)
-                self.problem = ''
+                self.problem, self.failures = '', 0
                 if time.time() - tidied > 86400:
                     self.tidy()
                     tidied = time.time()
             except SignedOut:
-                if not self.problem:
+                if self.problem != 'signed out':
                     self.tell('☁️ The Proton backup is paused: it needs a new sign-in. On the laptop, run: '
                               'wachhund proton')
                 self.problem = 'signed out'
                 self._pause(600)
             except (OSError, ValueError, subprocess.SubprocessError) as e:
-                if not self.problem:
+                now, self.failures = time.time(), self.failures + 1
+                if self.failures == 1:
                     self.log(f'backup: {e}')
+                    self.since = now
+                elif self.since and now - self.since > 3600:
+                    self.since = 0.0                    # told once
+                    self.tell(f'☁️ The Proton backup has had trouble for an hour; {len(jobs)} files wait. I keep trying.'
+                              f'\nIts last words: {str(e)[-150:]}')
                 self.problem = 'has trouble, trying again'
                 self.made.clear()
-                self._pause(120)
+                with survive('backup list'):
+                    self._done(line, again=True)
+                self._pause(min(120, 5 * 3 ** min(self.failures, 4)))
 
     def _pause(self, seconds):
         self.wake.wait(seconds)

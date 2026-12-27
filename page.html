@@ -32,7 +32,7 @@
   details { background:var(--card); border:1px solid var(--line); border-radius:12px; margin-bottom:8px }
   summary { padding:12px 14px; cursor:pointer; list-style:none; display:flex; gap:10px }
   summary::-webkit-details-marker { display:none }
-  summary time { color:var(--dim); font-variant-numeric:tabular-nums; min-width:7.4em }
+  summary time { color:var(--dim); font-variant-numeric:tabular-nums }
   .alarm summary b { color:var(--alarm) }
   details img, details video { width:100%; display:block; background:#000 }
   details:not([open]) > :not(summary) { display:none }
@@ -51,7 +51,7 @@
   <button id="arm" class="main">Arm</button>
   <button id="siren">Siren</button>
   <button id="warn">Warning</button>
-  <button id="mute">Mute 30 min</button>
+  <button id="mute">Mute</button>
 </nav>
 <p id="said" role="status"></p>
 <h2>Events</h2>
@@ -117,7 +117,7 @@ async function refresh() {
   $('mode').textContent = {armed:'Armed since ' + when(state.since), arming:'Arming', off:'Off'}[state.mode];
   $('arm').textContent = state.mode === 'off' ? 'Arm' : 'Disarm';
   $('siren').textContent = state.sound ? 'Quiet' : 'Siren';
-  $('mute').textContent = state.muted ? 'Unmute' : 'Mute 30 min';
+  $('mute').textContent = state.muted ? 'Unmute' : 'Mute';
   $('status').textContent = state.status;
   list(state.events);
 }

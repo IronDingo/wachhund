@@ -1,0 +1,399 @@
+"""What happens over hours, with a turned clock; and the outbox, the outage alarm and the backup when things go wrong.
+
+  .venv/bin/python -m unittest tests.test_hours        (about a minute; no camera, nothing leaves the laptop)
+"""
+import os
+import queue
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE)]
+
+import backup                       # noqa: E402
+import bot                          # noqa: E402
+import outage                       # noqa: E402
+import sound                        # noqa: E402
+import stage                        # noqa: E402
+import util                         # noqa: E402
+from clockwork import ROOM, WALL, House     # noqa: E402
+
+PERSON = (0.4, 0.2, 0.6, 0.95)
+
+
+class Hours(unittest.TestCase):
+
+    def house(self, *args, **kw):
+        h = House(*args, **kw)
+        self.addCleanup(h.close)
+        return h
+
+    def armed(self, *args, **kw):
+        h = self.house(*args, **kw)
+        h.order('arm', 'now')
+        h.run(12)
+        self.assertEqual(len(h.heard('🟢 Armed')), 1)
+        return h
+
+    def test_quiet_room(self):
+        h = self.armed()
+        h.run(120)
+        self.assertEqual(len(h.chat.said), 2, h.texts())          # "arming" and "armed", nothing else
+
+    def test_mute(self):
+        """What happens while it is muted comes when the mute ends, and rings if an alarm was among it."""
+        h = self.armed()
+        h.order('mute', '3')
+        h.run(5)
+        h.person = PERSON
+        h.run(20)
+        h.person = None
+        h.run(100)
+        self.assertEqual(h.heard('Person'), [])
+        h.run(70)
+        (t, loud), = h.heard('While I was muted')
+        self.assertTrue(loud and 180 < t < 210)
+        self.assertEqual(len(h.heard('🚨 Person')), 1)
+        self.assertTrue(h.chat.said[-1][3])                         # the photo of the alarm is with it
+
+    def test_unsure_second_visit(self):
+        """Someone was there; two minutes later one doubtful look in the same event: it stays an alarm."""
+        h = self.armed()
+        h.person = PERSON
+        h.run(5, ball=True)
+        h.person = None
+        h.run(120, ball=True)
+        h.person, h.score = PERSON, 0.7
+        h.run(0.3, ball=True)
+        h.person = None
+        h.run(20, ball=True)
+        h.run(15)
+        self.assertEqual([loud for _, loud in h.heard('🚨 Person')], [True], h.texts())
+        self.assertEqual([e['alarm'] for e in h.w.diary], [True])
+
+    def test_restless(self):
+        """Movement that doesn't end gets its silent photo while it goes on, not only afterwards."""
+        h = self.armed()
+        h.run(100, ball=True)
+        (t, loud), = h.heard('Movement')
+        self.assertTrue(not loud and t < 60, (t, loud))
+
+    def test_noon_with_a_dead_camera(self):
+        """No "all quiet" with an old picture."""
+        h = self.armed('2026-12-28 11:58')
+        h.w.since -= 7 * 3600
+        h.run(20, camera=False)
+        self.assertEqual([loud for _, loud in h.heard('no picture')], [True])
+        h.w.told_at = 0.0                                           # that was hours ago
+        h.run(120, camera=False)
+        self.assertEqual(h.heard('All quiet'), [])
+        self.assertTrue(h.heard('Camera: no picture')[0][1])
+
+    def test_noon(self):
+        h = self.armed('2026-12-28 11:58')
+        h.w.since, h.w.told_at = h.w.since - 7 * 3600, 0.0
+        h.run(130)
+        self.assertEqual([loud for _, loud in h.heard('All quiet')], [False])
+
+    def test_hanging_camera(self):
+        """The same picture again and again is not a picture."""
+        h = self.armed()
+        h.run(200, jpeg=h.picture())
+        (t, loud), = h.heard('it hangs')
+        self.assertTrue(loud and 60 < t < 90, t)
+        self.assertIn('no picture', h.w.status())
+        self.assertGreater(h.w.cam.restarts, 0)
+        for _ in range(3):                                          # one new picture is not yet a camera that works
+            h.run(0.125)
+            h.run(130, jpeg=h.picture())
+        self.assertEqual([len(h.heard(w)) for w in ('it hangs', 'The camera is back')], [1, 0])
+        h.run(10)
+        self.assertEqual(len(h.heard('The camera is back')), 1)
+        h.person = PERSON
+        h.run(6)
+        self.assertEqual([loud for _, loud in h.heard('🚨 Person')], [True])
+
+    def test_broken_pictures(self):
+        """The camera sends rubbish from the first moment: he hears that nobody watches."""
+        h = self.house()
+        h.order('arm', 'now')
+        h.run(90, jpeg=b'\xff\xd8rubbish')
+        self.assertEqual([loud for _, loud in h.heard('it hangs')], [True])
+
+    def test_turned_away(self):
+        """Someone turns the laptop to the wall, in a blink or slowly."""
+        for steps in (1, 16):
+            with self.subTest(steps=steps):
+                h = self.armed()
+                h.run(15)
+                for k in range(1, steps + 1):                       # the room slides out of the picture
+                    x = 1280 * k // steps
+                    h.view = ROOM.copy()
+                    h.view[:, :1280 - x], h.view[:, 1280 - x:] = ROOM[:, x:], WALL[:, :x]
+                    h.run(0.125)
+                h.run(40)
+                self.assertEqual([loud for _, loud in h.heard('something else')], [True], h.texts())
+
+    def test_light_is_no_move(self):
+        """The light in the room changes at once, twice: the view is still the same."""
+        h = self.armed()
+        h.run(15)
+        h.run(30, light=0.5)
+        h.run(30)
+        self.assertEqual(h.heard('something else'), [])
+        self.assertEqual([t for t, _, loud, _ in h.chat.said if loud], [])
+
+    def test_night(self):
+        """Dark at once, movement in the dark, light again: the view is still the same."""
+        h = self.armed()
+        h.run(15)
+        h.run(30, light=0.15)
+        self.assertEqual(len(h.heard('went black')), 1)
+        h.run(10, light=0.15, ball=True)                            # too dark to recognise anything
+        h.view = WALL                                               # a real camera shows its own pattern in the dark
+        h.run(20, light=0.08)
+        self.assertEqual([loud for _, loud in h.heard('Movement in the dark')], [True], h.texts())
+        h.view = ROOM
+        h.run(30)
+        self.assertEqual([len(h.heard(w)) for w in ('A light went on', 'something else')], [1, 0], h.texts())
+
+    def test_no_outage_alarm(self):
+        """ntfy.sh doesn't answer: he hears that this net is missing, once, and the status doesn't claim otherwise."""
+        h = self.armed()
+        h.w.outage.failing = h.clock.time() - 60
+        h.run(30)
+        self.assertEqual(h.heard('ntfy.sh does not answer'), [])
+        h.run(200)
+        self.assertEqual([loud for _, loud in h.heard('ntfy.sh does not answer')], [True])
+        self.assertIn('NOT set', h.w.status())
+
+    def test_state_on_a_full_disk(self):
+        """The state couldn't be written to the disk; after a restart it still guards."""
+        h = self.house()
+        save = util.save
+
+        def full(path, data):
+            if h.home in path.parents:
+                raise OSError(28, 'No space left on device')
+            save(path, data)
+        with mock.patch.object(util, 'save', full):
+            h.order('arm', 'now')
+            h.run(12)
+        self.assertFalse((h.home / 'state/state.json').exists())
+        again = House(home=h.home)
+        try:
+            again.w.restore()
+            again.run(12)
+            self.assertEqual(len(again.heard('Armed again after a restart')), 1)
+        finally:
+            for p in again.patches:
+                p.stop()
+
+    def test_first_start_after_an_update(self):
+        """The state as the first version left it, without the time in it: armed stays armed."""
+        h = self.house()
+        util.save(h.home / 'state/state.json',
+                  {'mode': 'armed', 'since': 1e9, 'lock_seen': True, 'boot': util.boot_id()})
+        h.w.restore()
+        h.run(12)
+        self.assertEqual(len(h.heard('Armed again after a restart')), 1)
+        self.assertTrue(h.w.lock_seen)
+
+    def test_tidy(self):
+        """The oldest go first, those of alarms last; what waits to be sent or copied stays."""
+        h = self.house()
+        w, day = h.w, h.home / 'recordings/2026-12-20'
+        day.mkdir(parents=True)
+        names = ['alarm.mp4', 'plain1.mp4', 'plain2.mp4', 'sending.mp4', 'copying.mp4', 'plain3.mp4', 'new.mp4']
+        for k, name in enumerate(names):
+            (day / name).write_bytes(b'x' * 100_000)
+            at = h.clock.time() - (60 if name == 'new.mp4' else 86400 - k)
+            os.utime(day / name, (at, at))
+        w.diary.append({'alarm': True, 'clips': ['2026-12-20/alarm.mp4'], 'photo': ''})
+        w.bot.held = lambda: {str(day / 'sending.mp4')}
+        w.backup.held = lambda: {str(day / 'copying.mp4')}
+        left = lambda: sorted(p.stem for p in day.iterdir())        # noqa: E731
+        w.cfg['storage'].update(max_gb=0.00055, min_free_gb=0.0)
+        w.tidy()
+        self.assertEqual(left(), ['alarm', 'copying', 'new', 'plain3', 'sending'])
+        w.cfg['storage'].update(max_gb=0.0)
+        w.tidy()
+        self.assertEqual(left(), ['copying', 'new', 'sending'])
+        w.cfg['storage'].update(max_gb=3.0, keep_days=0.5)
+        w.tidy()
+        self.assertEqual(left(), ['copying', 'new', 'sending'])
+
+
+class Trouble(unittest.TestCase):
+    """The outbox, the outage alarm and the backup, each alone, in real time."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp(prefix='wachhund-test-'))
+        self.ram = util.ram(self.home)
+        self.world = stage.World()
+        self.log = []
+        self.addCleanup(self.clean)
+
+    def clean(self):
+        self.world.shutdown()
+        self.world.server_close()
+        for p in self.home.rglob('*'):
+            p.chmod(0o700)
+        shutil.rmtree(self.home)
+        shutil.rmtree(self.ram)
+
+    def bot(self, send=True):
+        b = bot.Bot('TEST:TOKEN', 42, self.home / 'outbox', self.ram / 'outbox', queue.Queue(), self.log.append,
+                    self.world.url)
+        for lane in b.lanes if send else ():
+            threading.Thread(target=b._send_loop, args=(lane,), daemon=True).start()
+        return b
+
+    def test_refused_picture_on_a_full_disk(self):
+        """The outbox lives in memory because the disk is full; a refused picture there must not jam it."""
+        b = self.bot()
+        (self.home / 'outbox/now').chmod(0o500)
+        self.world.refuse = 'sendPhoto'
+        b.send('first', photo=b'\xff\xd8picture', loud=True)
+        b.send('second')
+        self.world.wait(lambda m: m[2].get('text') == 'second', 8, 'the message behind it')
+        self.world.wait(lambda m: 'refused' in m[2].get('text', '') and 'first' in m[2]['text'], 8, 'its words')
+        time.sleep(0.5)
+        self.assertEqual(b.waiting(), 0)
+
+    def test_memory_outlives_a_restart(self):
+        b = self.bot(send=False)
+        (self.home / 'outbox/now').chmod(0o500)
+        b.send('while the disk was full')
+        self.assertEqual(b.waiting('now'), 1)
+        self.bot()                                                  # the program starts again
+        self.world.wait(lambda m: 'disk was full' in m[2].get('text', ''), 5, 'the message from before')
+
+    def test_missing_clip(self):
+        """A clip that is gone: its words come, and the next one goes out."""
+        b = self.bot()
+        b.send('🎞 lost', video=self.home / 'gone.mp4')
+        self.world.wait(lambda m: 'lost' in m[2].get('text', ''), 5, 'the words of the lost clip')
+
+    def test_well(self):
+        """Telegram silent, or an alarm that has been waiting for ten minutes: he can't be reached."""
+        b = self.bot(send=False)
+        self.assertFalse(b.well())
+        b.reached = time.monotonic()
+        self.assertTrue(b.well())
+        b.send('waiting')
+        self.assertTrue(b.well())
+        with mock.patch.object(bot, 'LONG', 0.05):
+            time.sleep(0.1)
+            b.reached = time.monotonic()
+            self.assertFalse(b.well())
+            b.alone.update(b._jobs('now'))                          # its words went ahead: that one doesn't count
+            self.assertTrue(b.well())
+
+    def test_everything_full(self):
+        """Neither the disk nor the memory takes a message: that is logged, and the watch goes on."""
+        b = self.bot(send=False)
+        (self.home / 'outbox/now').chmod(0o500)
+        (self.ram / 'outbox').chmod(0o500)
+        try:
+            b.send('lost', photo=b'x', loud=True)
+        finally:
+            (self.ram / 'outbox').chmod(0o700)
+        self.assertEqual(b.waiting(), 0)
+
+    def test_one_that_never_gets_through(self):
+        """Telegram answers, only one picture always fails: its words come, and the others aren't held up."""
+        with mock.patch.object(bot, 'TRIES', 2):
+            b = self.bot()
+            self.world.choke = 'bad'
+            b.reached = time.monotonic()
+            b.send('bad', photo=b'x', loud=True)
+            words = self.world.wait(lambda m: 'get through' in m[2].get('text', ''), 15, 'its words')
+            self.assertIn('bad', words[2]['text'])
+            b.send('good')
+            self.world.wait(lambda m: m[2].get('text') == 'good', 3, 'the message behind it')
+            time.sleep(0.5)
+            self.assertEqual(b.waiting('now'), 1)
+            self.assertTrue(b.well())
+
+    def test_outage_alarm_needs_telegram(self):
+        """No sign of life goes to ntfy while alarms can't get out: the warning there must ring."""
+        well = threading.Event()
+        with mock.patch.object(outage, 'SETTLE', 0):
+            o = outage.Outage('t', self.log.append, well.is_set, self.world.url, due=900, every=0.05)
+            o.start()
+            well.set()
+            o.set(True)
+            time.sleep(0.5)
+            self.assertTrue(o.ready())
+            well.clear()
+            time.sleep(0.2)
+            n = len(self.world.ntfy)
+            self.assertGreater(n, 3)
+            time.sleep(0.5)
+            self.assertEqual(len(self.world.ntfy), n)
+            o.set(False)
+            time.sleep(0.3)
+            self.assertEqual(self.world.ntfy[-1][1], 'DELETE')
+            self.assertFalse(o.ready())
+
+    def test_speaker(self):
+        """A siren stopped on purpose is no broken speaker; a player that fails is. (Silent, with a stand-in.)"""
+        told, player = [], self.home / 'bin/pw-play'
+        player.parent.mkdir()
+        player.write_text('#!/bin/sh\ntrap "exit 1" TERM\nsleep 3 & wait\n')
+        player.chmod(0o700)
+        with (mock.patch.dict(os.environ, PATH=f"{player.parent}:{os.environ['PATH']}"),
+              mock.patch.object(sound, 'pactl', lambda *args: '')):
+            s = sound.Sound(self.home, self.log.append, told.append)
+            s.siren()
+            time.sleep(1)
+            self.assertTrue(s.on)
+            s.stop()
+            time.sleep(0.5)
+            self.assertEqual((s.on, told), (False, []))
+            player.write_text('#!/bin/sh\nexit 1\n')
+            s.siren()
+            time.sleep(0.5)
+            self.assertEqual(['speaker does not work' in t for t in told], [True])
+
+    def test_backup_trouble(self):
+        """One file that always fails doesn't hold up the others; an expired sign-in is told even after a hiccup."""
+        (self.home / 'state').mkdir()
+        (self.home / 'state/proton-on').touch()
+        told, sent, signed = [], [], threading.Event()
+        signed.set()
+        b = backup.Backup(self.home, 'none', 'Wachhund', 30, self.log.append, told.append)
+
+        def drive(*args, timeout=300):
+            if not signed.is_set():
+                raise backup.SignedOut('You need to login first')
+            if args[0] == 'upload':
+                if 'bad' in args[-2]:
+                    raise OSError('no')
+                sent.append(Path(args[-2]).name)
+            return '[]'
+        b.drive, b._pause = drive, lambda seconds: time.sleep(0.02)
+        day = self.home / 'recordings/2026-12-27'
+        day.mkdir(parents=True)
+        for name in ('bad.mp4', 'one.mp4', 'two.mp4'):
+            (day / name).touch()
+        b.add(*(day / n for n in ('bad.mp4', 'one.mp4', 'two.mp4')))
+        b.start()
+        time.sleep(0.6)
+        self.assertEqual(sent, ['one.mp4', 'two.mp4'])
+        self.assertEqual(b.held(), {str(day / 'bad.mp4')})
+        self.assertEqual(told, [])
+        signed.clear()
+        time.sleep(0.4)
+        self.assertEqual(sum('new sign-in' in t for t in told), 1, told)
+
+
+if __name__ == '__main__':
+    unittest.main()

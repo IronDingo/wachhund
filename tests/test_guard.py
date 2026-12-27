@@ -5,6 +5,7 @@
 import http.client
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -22,6 +23,7 @@ import cv2                          # noqa: E402
 import numpy as np                  # noqa: E402
 
 import stage                        # noqa: E402
+import util                         # noqa: E402
 from detect import Detector         # noqa: E402
 
 CONFIG = '''
@@ -55,6 +57,7 @@ credentials = "{home}/telegram.env"
 telegram = "{url}"
 ntfy = "{url}"
 proton = "{home}/proton"
+volume = 0
 '''
 
 
@@ -131,7 +134,15 @@ class Guard:
             self.log.close()
             self.world.shutdown()
             self.world.server_close()
+            shutil.rmtree(util.ram(self.home), ignore_errors=True)
             self.dir.cleanup()
+
+
+def orphans():
+    """Sleep blockers whose program is dead."""
+    out = subprocess.run(['ps', '-eo', 'ppid=,args='], capture_output=True, text=True).stdout.splitlines()
+    parents = [line.split()[0] for line in out if 'systemd-inhibit' in line and '--who=Wachhund' in line]
+    return sum('wachhund.py' not in Path(f'/proc/{p}/cmdline').read_text() for p in parents)
 
 
 def text(m):
@@ -192,6 +203,26 @@ class Rehearsal(unittest.TestCase):
                     time.sleep(24)
                 self.assertEqual([text(m) for m in list(g.world.sent) if rings(m)], [])
 
+    def test_two_visits(self):
+        """Someone comes and goes, something small keeps moving, someone comes again: the second visit rings, too."""
+        with Guard('visits') as g:
+            g.world.say('/arm now')
+            first = g.world.wait(lambda m: '🚨 Person' in text(m), 25, 'the first visit')
+            second = g.world.wait(lambda m: '🚨 Person' in text(m) and m[0] > first[0] + 40, 100, 'the second visit')
+            self.assertTrue(rings(second) and shows(second[3]['photo']))
+            g.world.wait(lambda m: m[1] == 'sendVideo' and m[0] > second[0], 25, 'a clip of the second visit')
+            time.sleep(9)
+            self.assertEqual(sum('🚨 Person' in text(m) for m in g.world.sent), 2)
+
+    def test_arming_ends_a_mute(self):
+        """Muted at home, armed later: the alarm must not stay muted."""
+        with Guard('burglar') as g:
+            g.world.say('/mute 1440')
+            g.world.wait(lambda m: 'No messages until' in text(m), 5)
+            g.world.say('/arm now')
+            g.world.wait(lambda m: '🟢 Armed' in text(m), 15, 'the photo after arming')
+            g.world.wait(lambda m: '🚨 Person' in text(m), 20, 'the alarm')
+
     def test_dark(self):
         """The light goes off at once, someone moves in the dark, a light goes on: each of them rings."""
         with Guard('dark') as g:
@@ -247,6 +278,9 @@ class Rehearsal(unittest.TestCase):
             g.world.wait(lambda m: 'cut off' in text(m) and len(m[3]['video']) > 20000, 15, 'the rescued clip')
             self.assertGreater(len(g.world.sent), before)
             self.assertEqual(list((g.home / 'recordings').rglob('*.broken')), [])
+            blockers = subprocess.run(['pgrep', '-c', '-P', str(g.proc.pid), 'systemd-inhibit'], capture_output=True,
+                                      text=True).stdout.strip()
+            self.assertEqual((blockers, orphans()), ('1', 0), 'a dead program still keeps the laptop awake')
 
     def test_strangers_and_old_orders(self):
         """Nobody else is obeyed or answered, an order from hours ago isn't carried out, nonsense gets the help."""
@@ -305,9 +339,10 @@ class Rehearsal(unittest.TestCase):
             g.world.say('/photo')
             time.sleep(6)
             g.world.say('/status')
-            g.world.wait(lambda m: 'Proton Drive' in text(m), 240, 'the message behind the bad one')
-            g.world.wait(lambda m: 'refused' in text(m) and '📷' in text(m), 5, 'the words of the bad one')
-            self.assertEqual(len(list((g.home / 'state/outbox/failed').glob('*.jpg'))), 1)
+            g.world.wait(lambda m: 'Proton Drive' in text(m), 25, 'the message behind the bad one')
+            g.world.choke = 'nothing any more'
+            photo = g.world.wait(lambda m: 'photo' in m[3], 25, 'the photo, once Telegram takes it')
+            self.assertIn('📷', text(photo))
 
     def test_late_button(self):
         """A button pressed while the laptop was offline does nothing when it is back hours later."""
@@ -382,8 +417,33 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual((code, small[:2]), (200, b'\xff\xd8'))
             state = json.loads(call('/state', **him)[1])
             self.assertEqual((state['mode'], state['camera']), ('off', True))
+            self.assertIn('open while you look', state['status'])
+            call('/arm', b'now', X_Wachhund='1', **him)
+            g.world.wait(lambda m: '🟢 Armed' in text(m), 15, 'armed from the page')
+            self.assertIn('from the live page', call('/disarm', b'', X_Wachhund='1', **him)[1].decode())
+            g.world.wait(lambda m: 'Disarmed: from the live page' in text(m), 5, 'the chat hears of it, too')
+            for _ in range(8):                          # the page is still open and keeps asking
+                call('/now.jpg?small', **him)
+                time.sleep(0.25)
+            self.assertEqual(g.cameras(), '0', 'it says off, but the camera is open')
+            self.assertEqual(call('/look', b'', X_Wachhund='1', **him)[0], 200)
+            time.sleep(2)
             self.assertEqual(call('/photo', b'', X_Wachhund='1', **him), (200, b'It comes on Telegram.'))
             g.world.wait(lambda m: 'photo' in m[3], 8, 'the photo asked for on the page')
+            for site in ('cross-site', 'same-site'):    # <img src=".../now.jpg"> on another website
+                self.assertEqual(call('/now.jpg', Sec_Fetch_Site=site, **him)[0], 403)
+            self.assertEqual(call('/now.jpg', Sec_Fetch_Site='same-origin', **him)[0], 200)
+            hidden = f'POST /arm HTTP/1.1\r\nHost: {host}\r\nTailscale-User-Login: {me}\r\nX-Wachhund: 1\r\n\r\n'
+            for start in (b'x' * 1000, b''):            # a forged order behind a refused one
+                body = start + hidden.encode()
+                with socket.create_connection(('127.0.0.1', int(port))) as s:
+                    s.sendall(f'POST /arm HTTP/1.1\r\nHost: {host}\r\nTailscale-User-Login: {me}\r\n'
+                              f'Content-Length: {len(body)}\r\n\r\n'.encode() + body)
+                    got = b''
+                    while piece := s.recv(4000):
+                        got += piece
+                self.assertEqual((got.count(b'HTTP/1.'), got.count(b' 403 ')), (1, 1))
+            self.assertEqual(json.loads(call('/state', **him)[1])['mode'], 'off')
             for method in ('PUT', 'DELETE', 'OPTIONS'):
                 with socket.create_connection(('127.0.0.1', int(port))) as s:
                     s.sendall(f'{method} /arm HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n'.encode())
@@ -417,6 +477,56 @@ class Rehearsal(unittest.TestCase):
             r, tail = get(f'/media/{clip}', Range='bytes=-50')
             self.assertEqual((r.status, tail), (206, whole[-50:]))
             self.assertEqual(get(f'/media/{clip}', Range=f'bytes={len(whole)}-')[0].status, 416)
+
+
+class Pieces(unittest.TestCase):
+    """Small parts that are hard to provoke on the stage."""
+
+    def test_two_clips_in_the_same_second(self):
+        from camera import Clip, Frame
+        with tempfile.TemporaryDirectory() as d:
+            ok, buf = cv2.imencode('.jpg', np.full((720, 1280, 3), 90, np.uint8))
+            done = []
+            clips = [Clip(Path(d), Frame(1, 0.0, 1e9, buf.tobytes()), 15, done.append) for _ in range(2)]
+            for c in clips:
+                for k in range(30):
+                    c.add(Frame(k, k / 15, 1e9 + k / 15, buf.tobytes()))
+                c.finish()
+            for c in clips:
+                c.join(20)
+            self.assertEqual([c.error for c in done], ['', ''])
+            self.assertEqual(len({c.path for c in done if c.path.stat().st_size > 1000}), 2)
+
+    def test_backup_list_survives_a_full_disk(self):
+        from backup import Backup
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            (home / 'state').mkdir()
+            b = Backup(home, 'none', 'Wachhund', 30, print, print)
+            b.add(*(home / f'recordings/2026-12-27/{k:06}.mp4' for k in range(200)))
+            (home / 'state').chmod(0o500)               # nothing new can be written
+            try:
+                with self.assertRaises(OSError):
+                    b._done(b.waiting()[0])
+            finally:
+                (home / 'state').chmod(0o700)
+            self.assertEqual(len(b.waiting()), 200)
+
+    def test_still_there(self):
+        """Whoever stays: photos after 4 and 12 seconds, then a ringing one every five minutes."""
+        from wachhund import Event, Wachhund
+        w, said = Wachhund.__new__(Wachhund), []
+        w.cfg, w.event, w.check_until, w.louds, w.owner = {'alerts': {'person_score': 0.6}}, None, 0.0, {}, None
+        w.recordings, w.backup = Path(tempfile.gettempdir()) / 'none', None
+        w.tell = lambda t, loud=False, **more: said.append((round(clock - 1000), t.split(',')[0], loud))
+        w.motion = type('Moved', (), {'share_in': lambda self, box: 1.0})()
+        w.detector = lambda img, floor: [type('Hit', (), {'label': 'person', 'score': 0.9, 'box': (.1, .1, .5, .9)})()]
+        frame = cv2.imencode('.jpg', np.zeros((72, 128, 3), np.uint8))[1].tobytes()
+        w.event = Event(1e9, 1000.0, 1000.0)
+        for clock in np.arange(1000.0, 1000 + 660, 1.0):
+            w.look_for_people(type('F', (), {'t': clock, 'wall': 1e9 + clock, 'jpeg': frame})())
+        self.assertEqual(said, [(0, '🚨 Person', True), (4, 'Still there', False), (12, 'Still there', False),
+                                (300, '🚨 Still there', True), (600, '🚨 Still there', True)])
 
 
 if __name__ == '__main__':

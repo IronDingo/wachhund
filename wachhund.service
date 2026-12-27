@@ -12,7 +12,9 @@ WatchdogSec=60
 # a stop finishes the running clip first
 KillMode=mixed
 TimeoutStopSec=25
-MemoryMax=2G
+MemoryMax=3G
+# if the voice ever takes too much, only the voice goes
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target

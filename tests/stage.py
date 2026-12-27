@@ -64,7 +64,14 @@ def scenes(folder):
             ball.append(img)
         return [base] * 120 + ball + [base] * 200
 
+    def ball(k):
+        """Something small that never stops moving: a curtain, a pet, a television."""
+        img = room.copy()
+        cv2.circle(img, (80 + 6 * (k % 40), 90), 45, (30, 30, 200), -1)
+        return img
+
     parts = {
+        'visits': still(8) + someone + [ball(k) for k in range(700)] + someone + still(20),
         'burglar': still(9) + someone + still(30),
         'quiet': [dim(room, 1 - 0.35 * np.sin(np.pi * k / 300)) for k in range(300)],       # clouds before the sun
         'dog': still(9) + [with_dog(k) for k in range(70)] + still(30),
