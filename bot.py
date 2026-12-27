@@ -135,6 +135,8 @@ class Bot:
             except Exception:                           # an odd one must not come back again and again
                 self.log(f'set aside {job.name}:\n{traceback.format_exc(limit=3).replace(self.token, "***")}')
                 broken.add(job)
+                with survive('its words'):
+                    self._words(job, 'A picture or clip could not be sent.')
                 self._aside(job)
                 wait = None
             if wait is None:

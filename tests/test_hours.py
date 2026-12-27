@@ -281,6 +281,19 @@ class Trouble(unittest.TestCase):
         b.send('🎞 lost', video=self.home / 'gone.mp4')
         self.world.wait(lambda m: 'lost' in m[2].get('text', ''), 5, 'the words of the lost clip')
 
+    def test_unreadable_picture(self):
+        """A picture that can't even be opened: its words come, and the next message goes out."""
+        b = self.bot(send=False)
+        b.send('odd', photo=b'x', loud=True)
+        picture, = (self.home / 'outbox/now').glob('*.jpg')
+        picture.unlink()
+        picture.mkdir()
+        b.send('next')
+        self.bot()
+        words = self.world.wait(lambda m: 'odd' in m[2].get('text', ''), 8, 'its words')
+        self.assertEqual(words[2]['disable_notification'], 'false')
+        self.world.wait(lambda m: m[2].get('text') == 'next', 8, 'the next message')
+
     def test_well(self):
         """Telegram silent, or an alarm that has been waiting for ten minutes: he can't be reached."""
         b = self.bot(send=False)
