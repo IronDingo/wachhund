@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 
 from bot import Order
+from util import short
 
 MEDIA = re.compile(r'\d{4}-\d\d-\d\d/\d{6}(-\d+)?(-alarm)?\.(mp4|jpg)')
 ORDERS = {'arm', 'disarm', 'look', 'siren', 'quiet', 'warn', 'mute', 'status', 'events', 'backup'}
@@ -137,7 +138,7 @@ def control(app, file):
     file.unlink(missing_ok=True)
     old = os.umask(0o177)
     try:
-        server = Local(str(file), Handler)
+        server = Local(short(file), Handler)
     finally:
         os.umask(old)
     server.app = app

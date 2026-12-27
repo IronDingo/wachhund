@@ -4,7 +4,8 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=notify
-ExecStart=%h/wachhund/.venv/bin/python %h/wachhund/wachhund.py run
+# a link that setup.sh made: it leads to the folder, wherever that lies
+ExecStart=%h/.local/bin/wachhund run
 Restart=always
 RestartSec=3
 # hangs for a minute: start it afresh

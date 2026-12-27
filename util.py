@@ -46,6 +46,11 @@ def ram(home):
     return path
 
 
+def short(file):
+    """The same file under a short name: a socket's name may have 107 letters, however deep the folder lies."""
+    return f'/proc/self/fd/{os.open(file.parent, os.O_PATH)}/{file.name}'
+
+
 def load(path, default):
     try:
         return json.loads(path.read_text(encoding='utf-8'))

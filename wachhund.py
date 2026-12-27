@@ -924,7 +924,7 @@ def ask(name, arg=''):
         def connect(self):
             self.sock = socket.socket(socket.AF_UNIX)
             self.sock.settimeout(20)
-            self.sock.connect(str(HOME / 'state/control.sock'))
+            self.sock.connect(util.short(HOME / 'state/control.sock'))
     try:
         c = Socket('wachhund')
         c.request('POST', f'/{name}', arg.encode(), {'X-Wachhund': '1'})
