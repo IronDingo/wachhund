@@ -6,6 +6,7 @@
   wachhund disarm          switch off: the camera is closed, its light goes out
   wachhund photo | clip    a picture or ten seconds of video to Telegram
   wachhund events          the last events
+  wachhund ring            rings your phone like an alarm: would you hear it?
   wachhund phone           sends the instructions for the outage alarm to Telegram (once)
   wachhund proton          connects the Proton Drive backup (once; opens the browser)
   wachhund run             the service itself (systemd starts it)
@@ -59,6 +60,7 @@ HELP = """/arm – switch on: locks the laptop, 60 seconds to leave (“/arm now
 /status – what I'm doing
 /events – what happened
 /mute 30 – no messages for 30 minutes, I keep recording (“/mute off” ends it)
+/ring – rings your phone like an alarm: would you hear it?
 /siren – 30 seconds of siren from the laptop (“/siren off” stops it)
 /warn – a spoken warning in German
 /say … – the laptop says your words (good for a dog, too)
@@ -146,6 +148,7 @@ class Wachhund:
         self.jumped = 0.0                               # the last jump of the light (monotonic)
         self.look_until = self.look_limit = 0.0         # someone looks although it is off
         self.wants = []                                 # photos asked for: (from when, give up at, reply)
+        self.ring_at = None                             # when to ring as a test (monotonic)
         self.extra = None                               # a clip asked for: (clip, until, reply)
         self.lock_seen = ''                             # the lock screen that was seen closed since it was armed
         self.lock_now, self.lock_known = None, 0.0      # the last answer about it, and when it was of use (monotonic)
@@ -238,6 +241,8 @@ class Wachhund:
         for want in [w for w in self.wants if now > w[1]]:
             self.wants.remove(want)
             want[2](f'📷 No picture: {self.why_dark()}.')
+        if self.ring_at and now >= self.ring_at:
+            self.ring()
         if self.extra and now > self.extra[1] + 10:
             (clip, _, reply), self.extra = self.extra, None
             clip.finish() if clip else reply(f'📷 No clip: {self.why_dark()}.')
@@ -661,6 +666,26 @@ class Wachhund:
         self.muted_until = time.time() + minutes * 60
         o.reply(f'🔕 No messages until {stamp(self.muted_until, False)}. I keep recording.')
 
+    def do_ring(self, o):
+        """Would he hear an alarm? The first real one stayed unheard: the phone was on Do Not Disturb."""
+        from bot import UNHEARD
+        if self.bot.lost_at:
+            return o.reply(f'I have not reached Telegram since {stamp(self.bot.lost_at, False)}: nothing rings now.')
+        if o.by == 'Telegram':                          # an open chat doesn't ring, and he is looking at it
+            self.ring_at = time.monotonic() + 10
+            return o.reply('Close this chat and lock your phone: in ten seconds it must ring.')
+        self.ring()
+        o.reply(f'Your phone must ring now.\n\n{UNHEARD}')
+
+    def ring(self):
+        """Even while muted: he asked for it."""
+        from bot import UNHEARD
+        self.ring_at = None
+        muted = time.time() < self.muted_until
+        self.bot.send(f'🔔 This is how an alarm rings, {stamp()}. If you heard it, all is well.'
+                      + (f' But I am muted until {stamp(self.muted_until, False)}: no real one rings before.' * muted)
+                      + f'\n\n{UNHEARD}', loud=True)
+
     def do_siren(self, o):
         if o.arg.lower() in ('off', 'stop', 'aus'):
             self.sound.stop()
@@ -1014,7 +1039,7 @@ def main(args):
         Wachhund().run()
     elif name == 'proton':
         proton()
-    elif name in ('status', 'arm', 'disarm', 'photo', 'clip', 'events', 'phone'):
+    elif name in ('status', 'arm', 'disarm', 'photo', 'clip', 'events', 'ring', 'phone'):
         print(ask(name, arg))
     else:
         print(__doc__)

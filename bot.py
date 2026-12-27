@@ -24,6 +24,15 @@ RARELY = 600        # ... and from then on it is tried so many seconds apart, fo
 LONG = 600          # when an alarm has waited so many seconds, he doesn't hear of it: the outage alarm takes over
 KEEP = 30 * 86400   # what Telegram refused stays here for so long
 
+UNHEARD = """If it doesn’t ring, it is usually one of these, in this order:
+1. Do Not Disturb or a Focus is on. Let Telegram through:
+   iPhone: Settings > Focus > each one you use > Apps > Allow Notifications From > add Telegram.
+   Android: Settings > Modes (or Notifications) > Do Not Disturb > Apps > add Telegram.
+2. The chat is muted. In the chat, tap the bot’s name at the top and switch its notifications on.
+3. Notifications for Telegram are off: in the phone’s own settings, or in Telegram under Settings > Notifications and \
+Sounds.
+4. The phone is switched to silent, or its volume is down."""
+
 
 @dataclass
 class Order:

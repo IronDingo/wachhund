@@ -22,6 +22,7 @@ import bot                          # noqa: E402
 import outage                       # noqa: E402
 import sound                        # noqa: E402
 import util                         # noqa: E402
+from bot import Order                       # noqa: E402
 from clockwork import ROOM, WALL, House     # noqa: E402
 
 PERSON = (0.4, 0.2, 0.6, 0.95)
@@ -83,6 +84,31 @@ class Hours(unittest.TestCase):
         h.run(100, ball=True)
         (t, loud), = h.heard('Movement')
         self.assertTrue(not loud and t < 60, (t, loud))
+
+    def test_ring(self):
+        """A test alarm: it leaves time to lock the phone, rings even while muted, and names what may keep it silent."""
+        h = self.house()
+        h.order('mute', '30')
+        h.order('ring')
+        h.run(8)
+        self.assertEqual([loud for _, loud in h.heard('lock your phone')], [False])
+        self.assertEqual(h.heard('This is how an alarm rings'), [])
+        h.run(60)
+        (at, said, loud), = [(t, text, loud) for t, text, loud, _ in h.chat.said if 'how an alarm rings' in text]
+        self.assertTrue(loud and 10 <= at < 12, at)
+        self.assertIn('muted until 08:30', said)
+        causes = [said.index(words) for words in ('Do Not Disturb', 'chat is muted', 'Notifications for Telegram')]
+        self.assertEqual(causes, sorted(causes))
+        h.order('mute', 'off')
+        h.w.orders.put(Order('ring', reply=h.chat.send, by='the laptop'))       # there he doesn't hold the phone
+        h.run(1)
+        self.assertEqual([loud for _, loud in h.heard('how an alarm rings')], [True, True])
+        self.assertNotIn('muted until', h.chat.said[-2][1])
+        h.chat.lost_at = h.clock.time()
+        h.order('ring')
+        h.run(20)
+        self.assertEqual(len(h.heard('nothing rings now')), 1)
+        self.assertEqual(len(h.heard('how an alarm rings')), 2)
 
     def test_a_laptop_without_extras(self):
         """What is missing is said once, silently; each order that needs it says so, too."""

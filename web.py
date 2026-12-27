@@ -18,7 +18,7 @@ from bot import Order
 from util import short
 
 MEDIA = re.compile(r'\d{4}-\d\d-\d\d/\d{6}(-\d+)?(-alarm)?\.(mp4|jpg)')
-ORDERS = {'arm', 'disarm', 'look', 'siren', 'quiet', 'warn', 'mute', 'status', 'events', 'backup'}
+ORDERS = {'arm', 'disarm', 'look', 'siren', 'quiet', 'warn', 'mute', 'status', 'events', 'backup', 'ring'}
 BY_TELEGRAM = {'photo', 'clip', 'phone'}         # their answer is more than a line of text
 TYPES = {'mp4': 'video/mp4', 'jpg': 'image/jpeg'}
 

@@ -307,6 +307,14 @@ class Rehearsal(unittest.TestCase):
             g.world.say('/status')
             g.world.wait(lambda m: 'Proton Drive' in text(m), 5, 'the status')
 
+    def test_ring(self):
+        """The test alarm from the terminal rings at once; the terminal names what may keep a phone silent."""
+        with Guard('quiet') as g:
+            said = g.ask('ring')
+            m = g.world.wait(lambda m: 'how an alarm rings' in text(m), 5, 'the test alarm')
+            self.assertTrue(rings(m) and 'Do Not Disturb' in said and 'Do Not Disturb' in text(m))
+            self.assertFalse([m for m in g.world.sent if 'some extras' in text(m)], 'nothing is missing here')
+
     def test_countdown(self):
         """Arming leaves time to go, and can be stopped."""
         with Guard('quiet', delay=4) as g:
