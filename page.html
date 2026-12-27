@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Wachhund</title>
+<style>
+  :root { --bg:#111413; --card:#1b201e; --line:#2c3431; --text:#e8ece9; --dim:#98a49e; --on:#7fd6a4; --alarm:#ff7a66; }
+  * { box-sizing:border-box; margin:0 }
+  body { background:var(--bg); color:var(--text); font:16px/1.45 -apple-system, system-ui, sans-serif;
+         max-width:760px; margin:0 auto; padding:max(14px, env(safe-area-inset-top)) 14px 40px }
+  header { display:flex; align-items:center; gap:10px; margin-bottom:12px }
+  h1 { font-size:20px; font-weight:650; flex:1 }
+  #mode { display:flex; align-items:center; gap:8px; color:var(--dim) }
+  #mode::before { content:""; width:10px; height:10px; border-radius:50%; background:var(--dim) }
+  .armed #mode { color:var(--on) } .armed #mode::before { background:var(--on) }
+  #view { position:relative; aspect-ratio:16/9; background:#000; border-radius:14px; overflow:hidden }
+  #view img { width:100%; height:100%; object-fit:contain; display:block }
+  #view p { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:12px; color:var(--dim) }
+  #taken { position:absolute; right:8px; bottom:8px; padding:2px 8px; border-radius:7px; background:#000a;
+           font-size:13px; font-variant-numeric:tabular-nums }
+  button { font:inherit; font-weight:550; color:var(--text); background:var(--card); border:1px solid var(--line);
+           border-radius:12px; min-height:48px; padding:0 16px; cursor:pointer }
+  button:active { filter:brightness(1.3) }
+  button:focus-visible, summary:focus-visible { outline:2px solid var(--on); outline-offset:2px }
+  .main { background:var(--on); color:#0c1a13; border-color:transparent }
+  nav { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin:12px 0 }
+  nav .main { grid-column:1 / -1 }
+  #said { color:var(--dim); font-size:15px }
+  h2 { font-size:15px; font-weight:600; color:var(--dim); margin:22px 0 8px }
+  details { background:var(--card); border:1px solid var(--line); border-radius:12px; margin-bottom:8px }
+  summary { padding:12px 14px; cursor:pointer; list-style:none; display:flex; gap:10px }
+  summary::-webkit-details-marker { display:none }
+  summary time { color:var(--dim); font-variant-numeric:tabular-nums; min-width:7.4em }
+  .alarm summary b { color:var(--alarm) }
+  details img, details video { width:100%; display:block; background:#000 }
+  details:not([open]) > :not(summary) { display:none }
+  pre { font:14px/1.6 inherit; font-family:inherit; white-space:pre-wrap; color:var(--dim) }
+  [hidden] { display:none !important }
+</style>
+</head>
+<body>
+<header><h1>Wachhund</h1><span id="mode">…</span></header>
+<div id="view">
+  <img id="now" alt="Live picture from the flat" hidden>
+  <p id="closed"><span>The camera is closed.</span><button id="look">Look now</button></p>
+  <span id="taken" hidden></span>
+</div>
+<nav>
+  <button id="arm" class="main">Arm</button>
+  <button id="siren">Siren</button>
+  <button id="warn">Warning</button>
+  <button id="mute">Mute 30 min</button>
+</nav>
+<p id="said" role="status"></p>
+<h2>Events</h2>
+<div id="events"></div>
+<h2>Condition</h2>
+<pre id="status"></pre>
+<script>
+const $ = id => document.getElementById(id), NAMES = {person:'Person', dark:'Movement in the dark', dog:'Dog', cat:'Cat', movement:'Movement'};
+let state = {}, shown = new Map(), big = false, url = null;
+
+async function order(name, arg = '') {
+  $('said').textContent = '…';
+  try {
+    const r = await fetch('/' + name, {method:'POST', headers:{'X-Wachhund':'1'}, body:arg});
+    $('said').textContent = await r.text();
+  } catch { $('said').textContent = 'The laptop does not answer. Is Tailscale on?'; }
+  refresh();
+}
+
+function when(t) {
+  const d = new Date(t * 1000), today = d.toDateString() === new Date().toDateString();
+  return (today ? '' : d.toLocaleDateString('de-DE', {weekday:'short', day:'numeric', month:'numeric'}) + ' ') +
+         d.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'});
+}
+
+function entry(e) {
+  const d = document.createElement('details'), s = document.createElement('summary');
+  const t = document.createElement('time'), b = document.createElement('b'), n = document.createElement('span');
+  t.textContent = when(e.start); b.textContent = NAMES[e.kind] || e.kind;
+  n.textContent = e.running ? 'right now' : Math.max(1, Math.round(e.end - e.start)) + ' s';
+  s.append(t, b, n); d.append(s); d.className = e.alarm ? 'alarm' : '';
+  d.addEventListener('toggle', () => {
+    if (!d.open || d.children.length > 1) return;
+    if (e.photo) { const i = new Image(); i.src = '/media/' + e.photo; i.alt = 'Photo of the alarm'; d.append(i); }
+    for (const c of e.clips) {
+      const v = document.createElement('video');
+      Object.assign(v, {src:'/media/' + c, controls:true, playsInline:true, preload:'metadata'});
+      d.append(v);
+    }
+    if (d.children.length < 2) d.append(e.running ? 'The first clip comes in a moment.' : 'The recording is gone.');
+  });
+  return d;
+}
+
+function list(events) {
+  const next = new Map(events.map(e => {
+    const key = JSON.stringify([e.start, e.kind, e.alarm, e.running, e.photo, e.clips]);
+    return [key, shown.get(key) || entry(e)];          // unchanged ones stay: an open clip keeps playing
+  }));
+  if (shown.size === next.size && [...next.keys()].every(k => shown.has(k)) && next.size) return;
+  shown = next;
+  $('events').replaceChildren(...next.values());
+  if (!next.size) $('events').textContent = 'Nothing yet.';
+}
+
+async function refresh() {
+  try {
+    const r = await fetch('/state');
+    if (!r.ok) throw 0;
+    state = await r.json();
+  } catch { $('mode').textContent = 'no connection'; document.body.className = ''; return; }
+  document.body.className = state.mode;
+  $('mode').textContent = {armed:'Armed since ' + when(state.since), arming:'Arming', off:'Off'}[state.mode];
+  $('arm').textContent = state.mode === 'off' ? 'Arm' : 'Disarm';
+  $('siren').textContent = state.sound ? 'Quiet' : 'Siren';
+  $('mute').textContent = state.muted ? 'Unmute' : 'Mute 30 min';
+  $('status').textContent = state.status;
+  list(state.events);
+}
+
+async function picture() {
+  let wait = 1000;
+  if (!document.hidden && state.camera) {
+    try {
+      const r = await fetch('/now.jpg' + (big ? '' : '?small'));
+      if (r.ok) {
+        const next = URL.createObjectURL(await r.blob());
+        $('now').src = next;
+        if (url) URL.revokeObjectURL(url);
+        url = next; wait = 120;
+        $('taken').textContent = new Date(r.headers.get('X-Taken') * 1000).toLocaleTimeString('de-DE');
+      } else state.camera = false;
+    } catch { wait = 2000; }
+  }
+  for (const id of ['now', 'taken']) $(id).hidden = !state.camera;
+  $('closed').hidden = !!state.camera;
+  setTimeout(picture, wait);
+}
+
+$('arm').onclick = () => order(state.mode === 'off' ? 'arm' : 'disarm');
+$('look').onclick = () => order('look');
+$('now').onclick = () => { big = !big; };          // tap: full size, tap again: quick
+$('siren').onclick = () => order(state.sound ? 'quiet' : 'siren');
+$('warn').onclick = () => order('warn');
+$('mute').onclick = () => order('mute', state.muted ? 'off' : '');
+refresh().then(picture);
+setInterval(() => document.hidden || refresh(), 2500);
+</script>
+</body>
+</html>

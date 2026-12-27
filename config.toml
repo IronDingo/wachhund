@@ -1,0 +1,31 @@
+# Wachhund's settings. After a change: systemctl --user restart wachhund
+
+[camera]
+device = "/dev/video0"
+width = 1280
+height = 720
+fps = 15
+
+[arming]
+delay_seconds = 60          # time to leave the flat after /arm
+lock_screen = true          # arming locks the laptop
+unlock_disarms = true       # unlocking it with your password switches the camera off
+
+[alerts]
+person_score = 0.6          # how sure it must be that this is a person (0 to 1)
+clip_seconds = 20           # clips leave the flat in pieces of this length
+clips_per_event = 6         # so many clips of one event go to Telegram; all of them stay on the disk and in the backup
+quiet_every_minutes = 10    # movement without a person: a silent photo, at most this often (0 = none)
+daily_photo_hour = 12       # a silent "all quiet" once a day while armed for longer
+
+[storage]
+max_gb = 3.0                # recordings on this laptop
+keep_days = 30
+min_free_gb = 5.0           # below this much free disk, recordings older than two days go first
+
+[backup]
+folder = "Wachhund"         # in Proton Drive
+keep_days = 30
+
+[page]
+port = 8790                 # on this laptop only; Tailscale serves it as https on 8443

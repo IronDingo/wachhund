@@ -1,0 +1,18 @@
+[Unit]
+Description=Wachhund: guards the flat with the laptop's camera (alerts on Telegram)
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=%h/wachhund/.venv/bin/python %h/wachhund/wachhund.py run
+Restart=always
+RestartSec=3
+# hangs for a minute: start it afresh
+WatchdogSec=60
+# a stop finishes the running clip first
+KillMode=mixed
+TimeoutStopSec=25
+MemoryMax=2G
+
+[Install]
+WantedBy=default.target

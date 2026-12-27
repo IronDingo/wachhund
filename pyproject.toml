@@ -1,0 +1,14 @@
+[project]
+name = "wachhund"
+version = "1.0.0"
+description = "Flat surveillance on this laptop: camera, person detection, Telegram alerts, encrypted backup"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "numpy",
+  "onnxruntime",
+  "opencv-python-headless",
+  "requests",
+]
+
+[tool.uv]
+package = false
