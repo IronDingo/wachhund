@@ -4,8 +4,6 @@
 """
 import http.client
 import json
-import os
-import shutil
 import signal
 import socket
 import subprocess
@@ -23,7 +21,6 @@ import cv2                          # noqa: E402
 import numpy as np                  # noqa: E402
 
 import stage                        # noqa: E402
-import util                         # noqa: E402
 from detect import Detector         # noqa: E402
 
 CONFIG = '''
@@ -35,7 +32,7 @@ fps = 15
 test_video = "{video}"
 [arming]
 delay_seconds = {delay}
-lock_screen = false
+lock_screen = {lock}
 unlock_disarms = true
 [alerts]
 person_score = 0.6
@@ -81,14 +78,16 @@ def shows(jpeg, label='person'):
 class Guard:
     """The program, running in a folder of its own."""
 
-    def __init__(self, scene, delay=0, proton=True):
+    def __init__(self, scene, delay=0, proton=True, lock='false'):
         self.dir = tempfile.TemporaryDirectory(prefix='wachhund-test-')
         self.home, self.world = Path(self.dir.name), stage.World()
+        self.laptop = stage.Laptop(self.home / 'laptop')
+        self.env = {**self.laptop.env, 'WACHHUND_HOME': str(self.home)}
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             port = s.getsockname()[1]
         (self.home / 'telegram.env').write_text('TELEGRAM_TOKEN=TEST:TOKEN\nTELEGRAM_CHAT=42\n')
-        (self.home / 'config.toml').write_text(CONFIG.format(video=SCENES[scene], delay=delay, port=port,
+        (self.home / 'config.toml').write_text(CONFIG.format(video=SCENES[scene], delay=delay, port=port, lock=lock,
                                                              home=self.home, url=self.world.url))
         (self.home / 'proton').write_text(stage.PROTON)
         (self.home / 'proton').chmod(0o755)
@@ -104,8 +103,7 @@ class Guard:
         return self
 
     def start(self):
-        self.proc = subprocess.Popen([sys.executable, str(CODE / 'wachhund.py'), 'run'], stderr=self.log,
-                                     env={**os.environ, 'WACHHUND_HOME': str(self.home)})
+        self.proc = subprocess.Popen([sys.executable, str(CODE / 'wachhund.py'), 'run'], stderr=self.log, env=self.env)
         end = time.time() + 20
         while 'ready' not in self.said() and time.time() < end:
             time.sleep(0.1)
@@ -115,7 +113,7 @@ class Guard:
 
     def ask(self, *words):
         return subprocess.run([sys.executable, str(CODE / 'wachhund.py'), *words], capture_output=True, text=True,
-                              env={**os.environ, 'WACHHUND_HOME': str(self.home)}).stdout.strip()
+                              env=self.env).stdout.strip()
 
     def cameras(self):
         return subprocess.run(['pgrep', '-c', '-P', str(self.proc.pid), 'ffmpeg'], capture_output=True,
@@ -134,7 +132,6 @@ class Guard:
             self.log.close()
             self.world.shutdown()
             self.world.server_close()
-            shutil.rmtree(util.ram(self.home), ignore_errors=True)
             self.dir.cleanup()
 
 
@@ -324,6 +321,38 @@ class Rehearsal(unittest.TestCase):
             armed = g.world.wait(lambda m: '🟢 Armed' in text(m), 15, 'the photo after the countdown')
             self.assertIn('This is what I see', text(armed))
 
+    def test_unlocking(self):
+        """Arming locks the desktop. A login service that forgot the lock switches nothing off, his password does."""
+        with Guard('quiet', lock='true') as g:
+            g.laptop.lock(False)
+            g.world.say('/arm now')
+            armed = g.world.wait(lambda m: '🟢 Armed' in text(m), 20, 'the photo after arming')
+            self.assertFalse(rings(armed), text(armed))
+            self.assertIn('loginctl lock-session auto', g.laptop.calls())
+            g.laptop.start_logind()
+            g.laptop.lock(False)
+            time.sleep(4)
+            self.assertIn('Armed', g.ask('status'))
+            g.laptop.lock()
+            time.sleep(4)
+            g.laptop.lock(False)
+            off = g.world.wait(lambda m: 'unlocked with your password' in text(m), 5, 'the word that it is off')
+            self.assertTrue(rings(off))
+            self.assertIn('Off', g.ask('status'))
+
+    def test_no_way_to_tell(self):
+        """A desktop that keeps quiet about its lock: he hears it when he arms, and only his order switches it off."""
+        with Guard('quiet', lock='true') as g:
+            (g.laptop.folder / 'silent').touch()
+            g.laptop.lock(False)
+            g.world.say('/arm now')
+            armed = g.world.wait(lambda m: '🟢 Armed' in text(m), 20, 'the photo after arming')
+            self.assertTrue(rings(armed) and 'I can’t tell when you unlock' in text(armed))
+            time.sleep(3)
+            self.assertIn('Armed', g.ask('status'))
+            g.world.say('/disarm')
+            g.world.wait(lambda m: 'Disarmed' in text(m), 5)
+
     def test_refused_picture(self):
         """Telegram refuses a photo: a text comes instead, still ringing."""
         with Guard('burglar') as g:
@@ -396,8 +425,7 @@ class Rehearsal(unittest.TestCase):
                         return a.status, a.read()
                 except urllib.error.HTTPError as e:
                     return e.code, e.read()
-            from wachhund import tailscale
-            me, host = tailscale()
+            me, host = stage.ME, f'{stage.HOST}:8443'
             him = {'Host': host, 'Tailscale_User_Login': me}
             self.assertEqual(call('/')[0], 403)
             self.assertEqual(call('/', Host=host)[0], 403)
@@ -452,8 +480,7 @@ class Rehearsal(unittest.TestCase):
     def test_page_during_an_alarm(self):
         """The page shows the running alarm; the clip can be fetched in pieces, as phones do."""
         with Guard('burglar') as g:
-            from wachhund import tailscale
-            me, host = tailscale()
+            me, host = stage.ME, f'{stage.HOST}:8443'
             port = int([line.split('=')[1] for line in (g.home / 'config.toml').read_text().splitlines()
                         if line.startswith('port')][0])
 

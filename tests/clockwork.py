@@ -10,6 +10,7 @@ from unittest import mock
 import cv2
 import numpy as np
 
+import stage  # noqa: F401  (first: it keeps the real laptop out)
 import camera
 import detect
 import util
@@ -127,6 +128,13 @@ class Chat:
         return True
 
 
+class Awake:
+    held = True
+
+    def hold(self, on):
+        pass
+
+
 def structure(seed):
     """A painted view with light and dark places, always the same for a seed."""
     small = np.random.default_rng(seed).integers(40, 215, (9, 16, 3), dtype=np.uint8)
@@ -145,22 +153,27 @@ class House:
         (self.home / 'telegram.env').write_text('TELEGRAM_TOKEN=TEST:TOKEN\nTELEGRAM_CHAT=42\n')
         (self.home / 'config.toml').write_text(CONFIG.replace('{home}', str(self.home)))
         self.clock, self.seen, self.n, self.person, self.score = Clock(start), 0, 0, None, 0.95
+        self.lock, self.power, self.disk_password, self.ordered = ('Hyprland a', True), (True, 80), True, 0
         self.patches = [mock.patch.object(wachhund, 'time', self.clock), mock.patch.object(camera, 'Clip', Clip),
                         mock.patch.object(wachhund, 'tailscale', lambda: (None, 'unknown')),
                         mock.patch.object(detect, 'Detector', lambda: self.detect),
-                        mock.patch.multiple(util, power=lambda: (True, 80), lid_closed=lambda: False,
-                                            locked=lambda: True, lock_screen=lambda: None, tell_systemd=lambda t: None)]
+                        mock.patch.multiple(util, power=lambda: self.power, lid_closed=lambda: False,
+                                            locked=lambda: self.lock, lock_screen=lambda: None,
+                                            lock_session=self.order_lock, tell_systemd=lambda t: None,
+                                            disk_password=lambda: self.disk_password)]
         for p in self.patches:
             p.start()
-        self.w = wachhund.Wachhund(self.home)
-        self.w.cam, self.w.bot = Cam(self.clock), Chat(self.clock)
-        self.w.awake.hold = lambda on: None
+        self.w, self.ram = wachhund.Wachhund(self.home), util.ram(self.home)
+        self.w.cam, self.w.bot, self.w.awake = Cam(self.clock), Chat(self.clock), Awake()
         self.chat, self.view = self.w.bot, ROOM
+
+    def order_lock(self):
+        self.ordered += 1
 
     def close(self):
         for p in self.patches:
             p.stop()
-        shutil.rmtree(util.ram(self.home), ignore_errors=True)
+        shutil.rmtree(self.ram, ignore_errors=True)
         shutil.rmtree(self.home, ignore_errors=True)
 
     def detect(self, img, floor=0.35):

@@ -147,7 +147,8 @@ class Wachhund:
         self.look_until = self.look_limit = 0.0         # someone looks although it is off
         self.wants = []                                 # photos asked for: (from when, give up at, reply)
         self.extra = None                               # a clip asked for: (clip, until, reply)
-        self.lock_seen, self.unlocked = False, 0
+        self.lock_seen = ''                             # the lock screen that was seen closed since it was armed
+        self.lock_now, self.lock_known = None, 0.0      # the last answer about it, and when it was of use (monotonic)
         self.cam_down = False
         self.plugged, self.level, self.low, self.lid = *util.power(), False, False
         self.daily = ''
@@ -224,7 +225,7 @@ class Wachhund:
         if self.mode == 'arming' and now >= self.arm_at:
             self.go_armed('🟢 Armed')
         if self.mode != 'off':
-            self.check_lock()
+            self.check_lock(now)
         if self.mode == 'armed':
             self.guard(now)
         if self.missed and time.time() >= self.muted_until:
@@ -488,24 +489,44 @@ class Wachhund:
                          'slider?). Any movement rings, but I can’t recognise anyone. Leave a lamp on.')
         if not self.plugged:
             notes.append(f'🔋 The laptop is not plugged in ({self.level} %).')
-        if self.cfg['arming']['lock_screen'] and not self.lock_seen:
-            notes.append('🔓 The screen is not locked.')
+        if note := self.lock_note():
+            notes.append(note)
         self.tell('\n'.join([f'{self.announce}, {stamp(f.wall)}. This is what I see.', *notes]), photo=f.jpeg,
                   loud=bool(notes), buttons=[[*self.live(), ('🔓 Disarm', 'disarm')]])
         self.announce = ''
 
-    def check_lock(self):
-        """Unlocking the laptop takes his password, so whoever does it is him: switch off."""
-        state = util.locked()
-        if state:
-            self.unlocked = 0
-            if not self.lock_seen:
-                self.lock_seen = True
-                self.save()
-        elif state is False and self.lock_seen and self.cfg['arming']['unlock_disarms']:
-            self.unlocked += 1
-            if self.unlocked >= 2:
-                self.tell(self.go_off(f'the laptop was unlocked with your password at {stamp()}'), loud=True)
+    def lock_note(self):
+        """What he should know if the lock wasn't seen closed."""
+        cfg, (which, _) = self.cfg['arming'], self.lock_now or ('', None)
+        if self.lock_seen:
+            return ''
+        if which.startswith('Hyprland'):                # it would know
+            return '🔓 The screen is not locked.' if cfg['lock_screen'] else ''
+        unsure = 'I can’t see whether the screen is locked.' if cfg['lock_screen'] else ''
+        if cfg['unlock_disarms']:
+            return f'🔓 I can’t tell when you unlock this laptop: switch me off with /disarm. {unsure}'.rstrip()
+        return unsure and f'🔓 {unsure}'
+
+    def check_lock(self, now):
+        """Unlocking the laptop takes his password, so whoever does it is him: switch off. But only if the very lock
+        that was seen closed is open now: anything else proves nothing. And only what is seen twice in a row counts."""
+        before, self.lock_now = self.lock_now, util.locked()
+        (which, closed), twice = self.lock_now, self.lock_now == before
+        if which == self.lock_seen:
+            self.lock_known = now
+        if closed and twice and which != self.lock_seen:
+            self.lock_seen, self.lock_known = which, now
+            self.save()
+            if not which.startswith('Hyprland'):        # KDE opens a lock that closed by itself without the password
+                util.lock_session()                     # for some seconds, but not one that was ordered
+        elif closed is False and twice and which == self.lock_seen and self.cfg['arming']['unlock_disarms']:
+            self.tell(self.go_off(f'the laptop was unlocked with your password at {stamp()}'), loud=True)
+        elif self.lock_seen and now - self.lock_known > 60:
+            self.lock_seen = ''
+            self.save()
+            if self.cfg['arming']['unlock_disarms']:
+                self.tell('🔓 I can’t tell any more when you unlock this laptop: its desktop or its login service '
+                          'ended or was started again. I stay armed; switch me off with /disarm.', loud=True)
 
     def guard(self, now):
         last = self.cam.last()
@@ -579,12 +600,12 @@ class Wachhund:
         if self.mode == 'armed':
             return o.reply(f"Already armed since {time.strftime('%a %H:%M', time.localtime(self.since))}.")
         delay = 0 if o.arg.lower() in ('now', '0', 'jetzt') else self.cfg['arming']['delay_seconds']
-        self.mode, self.arm_at, self.lock_seen, self.unlocked = 'arming', time.monotonic() + delay, False, 0
+        self.mode, self.arm_at, self.lock_seen, self.lock_now = 'arming', time.monotonic() + delay, '', None
         self.muted_until = 0.0
         self.awake.hold(True)
         self.save()
         if self.cfg['arming']['lock_screen']:
-            self.settled = time.monotonic() + (0 if util.locked() else DISPLAY_OFF)
+            self.settled = time.monotonic() + (0 if util.locked()[1] else DISPLAY_OFF)
             util.lock_screen()
         o.reply(f'⏳ Armed in {delay} seconds. A photo follows.' if delay else '⏳ Arming. A photo follows.',
                 buttons=[[('Stop', 'disarm')]])
@@ -809,14 +830,19 @@ class Wachhund:
         old = max(found, key=lambda s: s.get('at', 0), default={})      # the newest one
         if old.get('mode') in ('armed', 'arming'):
             if old.get('boot') == util.boot_id():
-                self.lock_seen = old.get('lock_seen', False)
+                seen = old.get('lock_seen')             # the first version only wrote down that there was one
+                self.lock_seen, self.lock_known = seen if isinstance(seen, str) else '', time.monotonic()
                 self.go_armed('🟢 Armed again after a restart')
                 self.since = old.get('since', self.since)
                 self.save()
-            else:
+            elif self.cfg['arming']['unlock_disarms'] and util.disk_password():
                 self.tell('The laptop was started again while I was armed. That takes your disk password, so I take it '
                           'that it was you: I’m off now. /arm switches me on.', loud=True)
                 self.save()
+            else:                                       # a burglar could have done it
+                self.tell('The laptop was started again while I was armed, so I stay armed. If it was you, switch me '
+                          'off with /disarm.', loud=True)
+                self.go_armed('🟢 Armed again')
         cut = list(self.recordings.rglob('*.mkv'))
         if cut:
             util.forever('rescue', lambda: self.rescue(cut))

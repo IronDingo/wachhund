@@ -1,11 +1,18 @@
-"""The stage for the rehearsals: scenes made from a public sample video, and stand-ins for Telegram, ntfy and Proton.
+"""The stage for the rehearsals: scenes made from a public sample video, and stand-ins for Telegram, ntfy, Proton and
+the laptop's own programs. Importing it is enough: from then on nothing that a test starts finds the real desktop,
+speaker, Tailscale or home folder, and the tests pass where there are none.
 
 walk.mp4 is an excerpt of Intel's open sample videos (github.com/intel-iot-devkit/sample-videos); dog.jpg is the
 sample picture of the Darknet project.
 """
+import atexit
 import http.server
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -17,6 +24,81 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 W, H, FPS = 1280, 720, 10
 
+
+# --- the laptop -----------------------------------------------------------------------------------------------------
+
+ME, HOST = 'him@example.com', 'laptop.example.ts.net'
+
+PROGRAMS = {
+    # logind, and a desktop that obeys and tells it (or not, if there is a file "silent")
+    'loginctl': r'''case "$1" in
+    show-session) [ -e "$STAGE/locked" ] || exit 1
+        printf 'Id=2\nActive=%s\nLockedHint=%s\n' "$(cat "$STAGE/active")" "$(cat "$STAGE/locked")" ;;
+    lock-session) [ -e "$STAGE/silent" ] || echo yes > "$STAGE/locked" ;;
+esac''',
+    'tailscale': f'''[ "$1" != status ] || echo '{json.dumps({
+        "User": {"7": {"LoginName": ME}}, "Self": {"UserID": 7, "DNSName": f"{HOST}."}})}\'''',
+    'espeak-ng': 'while [ "$1" != -w ]; do shift; done; cat > "$2"',        # the "sound" is the text
+    'systemd-run': 'exit 1', 'sudo': 'exit 1',
+    'systemctl': '', 'pactl': '', 'pw-play': '', 'paplay': '', 'aplay': '',
+}
+# where the real one doesn't work: it only waits, like that one, until its pipe closes
+INHIBIT = '''while [ "${1#--}" != "$1" ]; do shift; done
+"$@"'''
+
+
+def program(path, script=''):
+    """A small program that writes down how it was called, and then does what the script says."""
+    path.write_text(f'#!/bin/sh\necho "{path.name} $*" >> "$STAGE/calls"\n{script}\n')
+    path.chmod(0o755)
+
+
+class Laptop:
+    """What the program finds on the laptop: its lock screen, its home folder, and which programs were called."""
+
+    def __init__(self, folder):
+        self.folder, self.home = folder, folder / 'home'
+        self.link = folder / 'systemd/units/invocation:systemd-logind.service'
+        for d in (self.home, self.link.parent, folder / 'run'):
+            d.mkdir(parents=True, mode=0o700)
+        (folder / 'active').write_text('yes')
+        self.lock()
+        self.start_logind()
+        self.env = {**os.environ, 'STAGE': str(folder), 'HOME': str(self.home),
+                    'XDG_CONFIG_HOME': str(self.home / '.config'), 'XDG_RUNTIME_DIR': str(folder / 'run'),
+                    'WACHHUND_SYSTEMD': str(folder / 'systemd')}
+
+    def lock(self, closed=True):
+        (self.folder / 'locked').write_text('yes' if closed else 'no')
+
+    def start_logind(self):
+        """systemd gives every run of a service a new number."""
+        self.link.unlink(missing_ok=True)
+        self.link.symlink_to(os.urandom(16).hex())
+
+    def calls(self, start=''):
+        file = self.folder / 'calls'
+        return [line for line in (file.read_text().splitlines() if file.exists() else []) if line.startswith(start)]
+
+
+def set_up():
+    props = Path(tempfile.mkdtemp(prefix='wachhund-test-stage-'))
+    atexit.register(shutil.rmtree, props, ignore_errors=True)
+    (props / 'bin').mkdir()
+    for name, script in PROGRAMS.items():
+        program(props / 'bin' / name, script)
+    blocker = ['systemd-inhibit', '--what=sleep:handle-lid-switch', '--who=Wachhund', '--mode=block', 'true']
+    if not shutil.which(blocker[0]) or subprocess.run(blocker, capture_output=True).returncode:
+        program(props / 'bin' / blocker[0], INHIBIT)
+    os.environ.update(Laptop(props / 'laptop').env, PATH=f"{props / 'bin'}:{os.environ['PATH']}",
+                      PULSE_SERVER='/nowhere', PIPEWIRE_REMOTE='/nowhere', ALSA_CONFIG_PATH='/dev/null')
+    return props
+
+
+PROPS = set_up()
+
+
+# --- the scenes -----------------------------------------------------------------------------------------------------
 
 def walk():
     """The sample: an empty room for 6 seconds, then someone walks through it."""
@@ -113,16 +195,17 @@ class World(http.server.ThreadingHTTPServer):
     def __init__(self):
         super().__init__(('127.0.0.1', 0), Hand)
         self.url = f'http://127.0.0.1:{self.server_port}'
+        self.bots = {'TEST:TOKEN': 'rehearsal_bot'}         # token: name
         self.sent, self.ntfy, self.inbox = [], [], []       # (time, method, fields, files); (time, verb, path, headers)
         self.down, self.refuse, self.choke, self.number = False, None, None, 100
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
-    def say(self, text, chat=42, sender=None, age=0, press=False):
+    def say(self, text, chat=42, sender=None, age=0, press=False, name='Ada'):
         """He (or a stranger) writes to the bot, or presses a button."""
         self.number += 1
-        who = {'id': sender or chat}
-        msg = {'message_id': self.number, 'date': int(time.time()) - age, 'chat': {'id': chat}, 'from': who,
-               'text': text}
+        who = {'id': sender or chat, 'first_name': name}
+        msg = {'message_id': self.number, 'date': int(time.time()) - age, 'from': who, 'text': text,
+               'chat': {'id': chat, 'type': 'private' if chat > 0 else 'group'}}
         self.inbox.append({'update_id': self.number, 'callback_query': {'id': 'x', 'from': who, 'message': msg,
                                                                         'data': text}}
                           if press else {'update_id': self.number, 'message': msg})
@@ -165,17 +248,22 @@ class Hand(http.server.BaseHTTPRequestHandler):
             self.close_connection = True
             return self.connection.close()
         path = urllib.parse.urlsplit(self.path)
-        if not path.path.startswith('/botTEST:TOKEN/'):
+        if not (bot := re.fullmatch(r'/bot([^/]+)/(\w+)', path.path)):
             world.ntfy.append((now, self.command, path.path, dict(self.headers), body.decode()))
             return self.answer(200, {})
-        method = path.path.rsplit('/', 1)[1]
+        token, method = bot.groups()
+        if token not in world.bots:
+            return self.answer(401, {'ok': False, 'error_code': 401, 'description': 'Unauthorized'})
+        if method == 'getMe':
+            return self.answer(200, {'ok': True, 'result': {'id': 1, 'is_bot': True, 'username': world.bots[token]}})
         if method == 'getUpdates':
-            after, end = int(dict(urllib.parse.parse_qsl(path.query))['offset']), time.time() + 5
-            while time.time() < end and not world.down:
-                if new := [u for u in world.inbox if u['update_id'] >= after]:
-                    return self.answer(200, {'ok': True, 'result': new})
+            asked = dict(urllib.parse.parse_qsl(path.query))
+            after, end = int(asked['offset']), time.time() + min(5, int(asked['timeout']))
+            while world.inbox and world.inbox[0]['update_id'] < after:
+                del world.inbox[0]                      # confirmed: Telegram forgets them, too
+            while not (new := list(world.inbox)) and time.time() < end and not world.down:
                 time.sleep(0.05)
-            return self.answer(200, {'ok': True, 'result': []})
+            return self.answer(200, {'ok': True, 'result': new})
         fields, files = form(self.headers, body)
         if world.choke and world.choke in (fields.get('caption') or ''):
             return self.answer(502, {})                 # this one message breaks something at Telegram's end

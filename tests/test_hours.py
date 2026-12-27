@@ -16,11 +16,11 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import stage                        # noqa: E402  (first: it keeps the real laptop out)
 import backup                       # noqa: E402
 import bot                          # noqa: E402
 import outage                       # noqa: E402
 import sound                        # noqa: E402
-import stage                        # noqa: E402
 import util                         # noqa: E402
 from clockwork import ROOM, WALL, House     # noqa: E402
 
@@ -228,6 +228,116 @@ class Hours(unittest.TestCase):
         w.cfg['storage'].update(max_gb=3.0, keep_days=0.5)
         w.tidy()
         self.assertEqual(left(), ['copying', 'new', 'sending'])
+
+
+class Lock(unittest.TestCase):
+    """Unlocking switches it off, but only if it was him. Every way in which an "unlocked" can be wrong."""
+
+    def house(self, lock=('Hyprland a', True), armed=True):
+        h = House()
+        self.addCleanup(h.close)
+        h.lock = lock
+        if armed:
+            h.order('arm', 'now')
+            h.run(12)
+        return h
+
+    def test_he_unlocks_it(self):
+        for name in ('Hyprland a', 'logind 1 2'):
+            with self.subTest(name):
+                h = self.house((name, True))
+                self.assertEqual([loud for _, loud in h.heard('🟢 Armed')], [False], h.texts())
+                h.run(60, camera=False)
+                h.lock = (name, False)
+                h.run(4)
+                self.assertEqual([loud for _, loud in h.heard('unlocked with your password')], [True])
+                self.assertEqual(h.w.mode, 'off')
+
+    def test_what_proves_nothing(self):
+        """The lock that was seen closed is not the one that is open now: it stays armed and says so, once."""
+        for before, after in (('logind 1 2', 'logind 3 2'),         # logind was restarted: it has forgotten it
+                              ('logind 1 2', 'logind 1 4'),         # the session ended, another one began by itself
+                              ('Hyprland a', 'Hyprland b'),         # Hyprland crashed and came back
+                              ('Hyprland a', 'logind 1 2')):        # it crashed, and only logind is left
+            with self.subTest(before=before, after=after):
+                h = self.house((before, True))
+                h.lock = (after, False)
+                h.run(50, camera=False)
+                self.assertEqual((h.w.mode, h.heard('can’t tell any more')), ('armed', []))
+                h.run(300, camera=False)
+                self.assertEqual((h.w.mode, [loud for _, loud in h.heard('can’t tell any more')]), ('armed', [True]))
+                h.lock = (after, True)                              # he locks the new one, and later unlocks it
+                h.run(5)
+                h.lock = (after, False)
+                h.run(5)
+                self.assertEqual(h.w.mode, 'off')
+
+    def test_one_look_is_not_enough(self):
+        """KDE closes and opens at once when its lock can't start; an answer can be wrong once."""
+        h = self.house(('logind 1 2', False))
+        for closed in (True, False) * 3:
+            h.lock = ('logind 1 2', closed)
+            h.run(1)
+        h.run(10)
+        self.assertEqual((h.w.mode, h.w.lock_seen), ('armed', ''))
+        h = self.house(('logind 1 2', True))
+        for lock in (('logind 1 2', False), ('', None)) * 3:
+            h.lock = lock
+            h.run(1)
+        h.lock = ('logind 1 2', True)
+        h.run(10)
+        self.assertEqual(h.w.mode, 'armed')
+
+    def test_nobody_can_tell(self):
+        """A desktop that doesn't tell, or no answer at all: he hears that when he arms, and nothing disarms."""
+        for lock in (('logind 1 2', False), ('', None)):
+            with self.subTest(lock):
+                h = self.house(lock)
+                (said, loud), = [(text, loud) for _, text, loud, _ in h.chat.said if '🟢 Armed' in text]
+                self.assertIn('I can’t tell when you unlock this laptop: switch me off with /disarm.', said)
+                self.assertTrue(loud)
+                h.run(600, camera=False)
+                self.assertEqual((h.w.mode, h.heard('can’t tell any more')), ('armed', []))
+
+    def test_hyprland_would_know(self):
+        h = self.house(('Hyprland a', False))
+        said, = [text for _, text, _, _ in h.chat.said if '🟢 Armed' in text]
+        self.assertIn('The screen is not locked.', said)
+        self.assertNotIn('can’t tell', said)
+
+    def test_no_time_without_a_password(self):
+        """KDE opens a lock that closed by itself without the password at first: it is told to lock, once."""
+        h = self.house(('logind 1 2', False))
+        h.lock = ('logind 1 2', True)
+        h.run(20)
+        self.assertEqual(h.ordered, 1)
+        self.assertEqual(self.house(('Hyprland a', True)).ordered, 0)
+
+    def test_the_program_was_restarted(self):
+        """The lock is still known. If it was opened meanwhile, that was him; another one proves nothing."""
+        for now, mode in (('logind 1 2', 'off'), ('logind 3 2', 'armed')):
+            with self.subTest(now):
+                first = self.house(('logind 1 2', True))
+                again = House(home=first.home)
+                self.addCleanup(again.close)
+                again.lock = (now, False)
+                again.w.restore()
+                again.run(20)
+                self.assertEqual(len(again.heard('Armed again after a restart')), mode == 'armed')
+                self.assertEqual(again.w.mode, mode)
+
+    def test_the_laptop_was_restarted(self):
+        """That switches it off only where starting takes the disk password. Elsewhere a burglar could do it."""
+        for password, mode in ((True, 'off'), (False, 'armed')):
+            with self.subTest(password=password):
+                h = self.house(armed=False)
+                h.disk_password = password
+                util.save(h.home / 'state/state.json', {'mode': 'armed', 'boot': 'an earlier one', 'at': 1e9})
+                h.w.restore()
+                h.run(15)
+                self.assertEqual(h.w.mode, mode)
+                self.assertEqual([loud for _, loud in h.heard('started again while I was armed')], [True])
+                self.assertEqual(len(h.heard('This is what I see')), mode == 'armed')
 
 
 class Trouble(unittest.TestCase):
