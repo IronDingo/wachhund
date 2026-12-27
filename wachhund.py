@@ -163,6 +163,7 @@ class Wachhund:
         signal.signal(signal.SIGTERM, self.stop)
         signal.signal(signal.SIGINT, self.stop)
         self.restore()
+        self.extras()
         self.bot.start()
         self.outage.start()
         self.backup.start()
@@ -489,6 +490,8 @@ class Wachhund:
                          'slider?). Any movement rings, but I can’t recognise anyone. Leave a lamp on.')
         if not self.plugged:
             notes.append(f'🔋 The laptop is not plugged in ({self.level} %).')
+        if not self.awake.held:
+            notes.append('😴 Nothing here keeps the laptop awake: it may fall asleep, and I with it.')
         if note := self.lock_note():
             notes.append(note)
         self.tell('\n'.join([f'{self.announce}, {stamp(f.wall)}. This is what I see.', *notes]), photo=f.jpeg,
@@ -533,8 +536,8 @@ class Wachhund:
         picture = last.jpeg if last and now - last.t < 5 else None      # never an old one as if it were now
         plugged, level = util.power()
         if self.plugged and not plugged:
-            self.tell(f'🔌 Power gone, {stamp()}: unplugged, or a power cut. Battery {level} %; it is worn out and '
-                      'dies at about 15 %.', photo=picture, loud=True)
+            self.tell(f'🔌 Power gone, {stamp()}: unplugged, or a power cut. Battery {level} %.', photo=picture,
+                      loud=True)
         elif plugged and not self.plugged:
             self.low = False
             self.tell(f'🔌 Power is back, {stamp()}.')
@@ -662,6 +665,8 @@ class Wachhund:
         if o.arg.lower() in ('off', 'stop', 'aus'):
             self.sound.stop()
             return o.reply('Quiet.')
+        if lacking := self.sound.lacks():
+            return o.reply(f'No siren: this laptop lacks {lacking}.')
         self.sound.siren()
         o.reply('🔔 Siren for 30 seconds.', buttons=[[('Stop it', 'quiet')]])
 
@@ -670,20 +675,24 @@ class Wachhund:
         o.reply('Quiet.')
 
     def do_warn(self, o):
+        if lacking := self.sound.lacks(voice=True):
+            return o.reply(f'I can’t speak: this laptop lacks {lacking}.')
         self.sound.warn()
         o.reply('🗣 The laptop says that they are being filmed and must leave.')
 
     def do_say(self, o):
         if not o.arg:
             return o.reply('What should I say? For example: /say Hallo, ich bin gleich da')
+        if lacking := self.sound.lacks(voice=True):
+            return o.reply(f'I can’t speak: this laptop lacks {lacking}.')
         self.sound.say(o.arg[:500])
         o.reply('🗣 Saying it in a few seconds.')
 
     def do_phone(self, o):
         o.reply('📱 <b>The alarm for when the laptop itself is gone</b> (stolen, switched off, no power or internet). '
-                'Once, two minutes:\n\n1. Install the app “ntfy” from the App Store.\n2. In the app: +, then this '
-                f'topic (tap to copy):\n<code>{self.topic}</code>\n3. Allow notifications.\n\nThen press the button '
-                'and close this chat: within two minutes ntfy must ring.',
+                'Once, two minutes:\n\n1. Install the app “ntfy” (App Store, Google Play or F-Droid).\n2. In the app: '
+                f'+, then this topic (tap to copy):\n<code>{self.topic}</code>\n3. Allow notifications.\n\nThen press '
+                'the button and close this chat: within two minutes ntfy must ring.',
                 parse_mode='HTML', buttons=[[('Test it', 'outage')]])
 
     def do_outage(self, o):
@@ -703,6 +712,20 @@ class Wachhund:
     do_start = do_help
 
     # --- telling ----------------------------------------------------------------------------------------------------
+
+    def extras(self):
+        """What this laptop lacks, said once: the watch works without it."""
+        sound, voice = self.sound.lacks(), self.sound.lacks(voice=True)
+        lacking = [line for line in (
+            sound and f'/siren needs {sound}',
+            voice and f'/say and /warn need {voice}',
+            not shutil.which('tailscale') and '/live needs Tailscale (tailscale.com/download); /photo and /clip work',
+            not self.backup.on.exists() and 'a copy of every alarm on Proton Drive needs a sign-in: run “wachhund '
+                                            'proton” on the laptop') if line]
+        if set(lacking) - set(util.load(self.states / 'lacking.json', [])):
+            self.tell('ℹ️ I guard all the same, but some extras are not set up here:\n• ' + '\n• '.join(lacking))
+        with survive('state'):
+            util.save(self.states / 'lacking.json', lacking)
 
     def live(self):
         """The button that opens the live page, if there is one: Telegram refuses a message with a bad address."""
@@ -742,7 +765,7 @@ class Wachhund:
         if self.muted_until > time.time():
             lines.append(f'Muted until {stamp(self.muted_until, False)}')
         plugged, level = util.power()
-        lines.append(f"Power: {'plugged in' if plugged else 'ON BATTERY'}, {level} %")
+        lines.append(f"Power: {'plugged in' if plugged else 'ON BATTERY'}{'' if level is None else f', {level} %'}")
         files = self.files()
         used, free = sum(size for _, size, _ in files), shutil.disk_usage(self.home).free
         lines.append(f'Recordings: {len(files)} files, {used / 1e6:.0f} MB; {free / 1e9:.0f} GB of disk free')
@@ -933,13 +956,14 @@ def brighter(img):
 
 
 def tailscale():
-    """(his Tailscale name, the live page's address): only requests from both are answered."""
+    """(his Tailscale name, the live page's address): only requests from both are answered. (None, …) = no live page."""
     try:
         s = json.loads(subprocess.run(['tailscale', 'status', '--json'], capture_output=True, text=True, timeout=10,
                                       check=True).stdout)
-        return s['User'][str(s['Self']['UserID'])]['LoginName'], s['Self']['DNSName'].rstrip('.') + ':8443'
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        return None, 'unknown'
+        him, host = s['User'][str(s['Self']['UserID'])]['LoginName'], s['Self']['DNSName'].rstrip('.')
+        return (him, f'{host}:8443') if host else (None, 'unknown')
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return None, 'unknown'                          # not there, or signed out
 
 
 # --- the command ----------------------------------------------------------------------------------------------------

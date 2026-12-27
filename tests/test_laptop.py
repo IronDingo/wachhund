@@ -7,6 +7,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,7 +16,12 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import stage                        # noqa: E402  (first: it keeps the real laptop out)
+import camera                       # noqa: E402
+import cv2                          # noqa: E402
+import numpy as np                  # noqa: E402
+import sound                        # noqa: E402
 import util                         # noqa: E402
+import wachhund                     # noqa: E402
 
 
 class Case(unittest.TestCase):
@@ -171,6 +177,144 @@ class Power(Case):
                 self.has(**programs)
                 self.assertEqual(util.disk_password(), want)
         self.assertIn('lsblk -sno TYPE /dev/mapper/root', self.laptop.calls())
+
+    def test_staying_awake(self):
+        """Without systemd-inhibit, or where it is refused, the watch goes on; it only has to know."""
+        for programs, held in (({'systemd-inhibit': f'PATH=/usr/bin:/bin\n{stage.INHIBIT}'}, True),
+                               ({'systemd-inhibit': 'exit 1'}, False), ({}, False)):
+            with self.subTest(programs):
+                self.has(**programs)
+                awake = util.StayAwake()
+                awake.hold(True)
+                time.sleep(0.5)
+                self.assertEqual(awake.held, held)
+                awake.hold(False)
+                self.assertFalse(awake.held)
+
+
+class Speaker(Case):
+
+    def setUp(self):
+        super().setUp()
+        self.told = []
+        self.sound = sound.Sound(self.dir, lambda text: None, self.told.append)
+
+    def used(self, *names):
+        return [c for c in self.laptop.calls() if c.split()[0] in names]
+
+    def wait(self, test):
+        end = time.time() + 5
+        while not test() and time.time() < end:
+            time.sleep(0.02)
+        self.assertTrue(test(), self.laptop.calls())
+
+    def test_players(self):
+        """PipeWire's player, otherwise PulseAudio's, otherwise ALSA's; the next one also if the first fails."""
+        for programs, used in (({'pw-play': '', 'paplay': '', 'aplay': ''}, ['pw-play']),
+                               ({'pw-play': 'exit 1', 'paplay': '', 'aplay': ''}, ['pw-play', 'paplay']),
+                               ({'paplay': '', 'aplay': ''}, ['paplay']), ({'aplay': ''}, ['aplay -q']),
+                               ({'pw-play': '', 'paplay': '', 'pactl': '[ "$1" != info ] || echo "Server Name: pulse"'},
+                                ['paplay'])):           # there PipeWire only carries pictures
+            with self.subTest(programs):
+                (self.laptop.folder / 'calls').unlink(missing_ok=True)
+                self.has(**programs)
+                self.assertEqual(self.sound.lacks(), '')
+                self.sound._play(self.dir / 'x.wav')
+                self.assertEqual(self.used('pw-play', 'paplay', 'aplay'), [f"{u} {self.dir / 'x.wav'}" for u in used])
+        self.assertEqual(self.told, [])
+
+    def test_no_player(self):
+        self.has(espeak_ng='')
+        self.assertIn('pw-play, paplay or aplay', self.sound.lacks())
+        self.assertEqual(self.sound.lacks(), self.sound.lacks(voice=True))
+        self.sound._play(self.dir / 'x.wav')
+        self.has(pw_play='exit 3', aplay='exit 1')
+        self.sound._play(self.dir / 'x.wav')
+        self.assertEqual(self.told, ['The laptop’s speaker does not work (nothing here plays sound).',
+                                     'The laptop’s speaker does not work (pw-play ended with 3; aplay ended with 1).'])
+
+    def test_the_right_speaker(self):
+        """The laptop's own one if it has a name of its own, otherwise the chosen output; its volume comes back."""
+        pactl = """case "$1" in
+            list) printf '1\\tnice_headphones\\tx\\n2\\tmy_Speaker__sink\\tx\\n' ;;
+            get-sink-volume) echo "Volume: front-left: 20000 /  31% / -31 dB" ;;
+            get-sink-mute) echo "Mute: yes" ;;
+        esac"""
+        self.has(pactl=pactl, pw_play='')
+        self.sound._play(self.dir / 'x.wav')
+        self.assertEqual(self.used('pw-play'), [f"pw-play --target my_Speaker__sink {self.dir / 'x.wav'}"])
+        self.assertEqual(self.laptop.calls('pactl set')[-2:], ['pactl set-sink-volume my_Speaker__sink 31%',
+                                                               'pactl set-sink-mute my_Speaker__sink 1'])
+
+    def test_voices(self):
+        """Kokoro if it is there, otherwise espeak-ng; in the language of the text; half a recording is not kept."""
+        speak = 'PATH=/usr/bin:/bin\n' + stage.PROGRAMS['espeak-ng']
+        self.has(espeak_ng=speak, pw_play='')
+        self.sound.say('Come here, good dog')
+        self.wait(lambda: self.used('pw-play'))
+        self.assertIn('espeak-ng -v en-us -w', self.used('espeak-ng')[0])
+        self.assertEqual((self.dir / 'say.wav').read_text(), 'Come here, good dog')
+        self.sound.warn()
+        self.wait(lambda: len(self.used('pw-play')) == 2)
+        self.assertIn('espeak-ng -v de -w', self.used('espeak-ng')[1])
+        self.sound.warn()                               # it was kept
+        self.wait(lambda: len(self.used('pw-play')) == 3)
+        self.assertEqual(len(self.used('espeak-ng')), 2)
+        better = self.dir / 'kokoro'
+        for script, by in (('PATH=/usr/bin:/bin; cat > "$2"', ['kokoro']),
+                           ('PATH=/usr/bin:/bin; echo half > "$2"; exit 1', ['kokoro', 'espeak-ng'])):
+            stage.program(better, script)
+            (self.laptop.folder / 'calls').unlink()
+            (self.dir / 'warning.wav').unlink()
+            with mock.patch.object(sound, 'KOKORO', better):
+                self.sound.warn()
+                self.wait(lambda: self.used('pw-play'))
+            self.assertEqual([c.split()[0] for c in self.used('kokoro', 'espeak-ng')], by)
+            self.assertRegex(self.used('kokoro')[0], r'say\.py .*\.wav de$')
+            self.assertEqual((self.dir / 'warning.wav').read_text(), sound.WARNING)
+        self.assertEqual(self.told, [])
+
+    def test_no_voice(self):
+        self.has(pw_play='')
+        self.assertIn('espeak-ng', self.sound.lacks(voice=True))
+        self.has(pw_play='', espeak_ng='exit 1')
+        self.sound.warn()
+        self.wait(lambda: self.told)
+        self.assertIn('nothing was said', self.told[0])
+        self.assertEqual((self.used('pw-play'), (self.dir / 'warning.wav').exists()), ([], False))
+
+
+class Extras(Case):
+
+    def test_font(self):
+        """A clip without the time in it is better than none."""
+        picture = cv2.imencode('.jpg', np.full((720, 1280, 3), 90, np.uint8))[1].tobytes()
+        self.set(mock.patch.object(camera, 'FONT', '/nowhere.ttf'))
+        self.addCleanup(camera.font.cache_clear)
+        (self.dir / 'fonts.conf').write_text('<?xml version="1.0"?><fontconfig></fontconfig>')
+        with mock.patch.dict(os.environ, FONTCONFIG_FILE=str(self.dir / 'fonts.conf')):
+            camera.font.cache_clear()
+            self.assertEqual(camera.font(), '', 'ffmpeg finds a font although there is none')
+        done = []
+        clip = camera.Clip(self.dir, camera.Frame(1, 0.0, 1e9, picture), 15, done.append)
+        for k in range(15):
+            clip.add(camera.Frame(k, k / 15, 1e9 + k / 15, picture))
+        clip.finish()
+        clip.join(20)
+        self.assertEqual([c.error for c in done], [''])
+        self.assertGreater(done[0].path.stat().st_size, 1000)
+
+    def test_tailscale(self):
+        """Signed out, or without names: no live page, but no crash and no button that Telegram would refuse."""
+        self.has(tailscale=stage.PROGRAMS['tailscale'])
+        self.assertEqual(wachhund.tailscale(), (stage.ME, f'{stage.HOST}:8443'))
+        for said in ("""echo '{"User": null, "Self": {"UserID": 0, "DNSName": ""}}'""", 'exit 1', 'echo rubbish',
+                     """echo '{"User": {"7": {"LoginName": "me"}}, "Self": {"UserID": 7, "DNSName": ""}}'"""):
+            with self.subTest(said):
+                self.has(tailscale=said)
+                self.assertEqual(wachhund.tailscale(), (None, 'unknown'))
+        self.has()
+        self.assertEqual(wachhund.tailscale(), (None, 'unknown'))
 
 
 if __name__ == '__main__':

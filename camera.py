@@ -4,6 +4,7 @@ ffmpeg hands over the webcam's own JPEG pictures; the last few seconds stay in m
 movement did. A clip is written as MKV first (readable even if the power dies halfway) and becomes an MP4 when it ends.
 """
 import collections
+import functools
 import hashlib
 import queue
 import subprocess
@@ -34,6 +35,19 @@ def stop(proc):
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+
+
+@functools.cache
+def font():
+    """How ffmpeg finds a font for the time in the clips; '' if it has none here (or can't write at all)."""
+    if Path(FONT).exists():
+        return f'fontfile={FONT}'
+    try:
+        tried = subprocess.run([*FFMPEG, '-nostdin', '-f', 'lavfi', '-i', 'color=duration=0.1', '-vf',
+                                'drawtext=font=monospace:text=1', '-f', 'null', '-'], capture_output=True, timeout=30)
+        return '' if tried.returncode else 'font=monospace'
+    except (OSError, subprocess.SubprocessError):
+        return ''
 
 
 def source(cfg):
@@ -114,10 +128,10 @@ class Camera:
 
     def users(self):
         """Other programs that hold the camera (the usual reason for no picture)."""
-        names = set()
+        names, device = set(), Path(self.device).resolve()      # the settings may name a link to it
         for fd in Path('/proc').glob('[0-9]*/fd/*'):
             try:
-                if fd.readlink() == Path(self.device) and (not self.proc or int(fd.parts[2]) != self.proc.pid):
+                if fd.readlink() == device and (not self.proc or int(fd.parts[2]) != self.proc.pid):
                     names.add((fd.parents[1] / 'comm').read_text().strip())
             except OSError:
                 continue
@@ -176,18 +190,22 @@ class Clip(threading.Thread):
                         and not p.exists() and not p.with_suffix('.mp4').exists())
         self.given.append(self.mkv)
         self.path = self.mkv.with_suffix('.mp4')
-        self.step, self.done = 1 / fps, done
+        self.fps, self.step, self.done = fps, 1 / fps, done
         self.start_t, self.start_wall = first.t, first.wall
         self.due, self.count, self.error, self.sha256 = first.t, 0, '', ''
         self.pictures = queue.Queue()
-        stamp = rf"%{{pts\:localtime\:{int(first.wall)}\:%d.%m.%Y %H\\\:%M\\\:%S}}"
-        self.cmd = [*FFMPEG, '-f', 'mjpeg', '-framerate', str(fps), '-i', 'pipe:0', '-an', '-threads', '4',
-                    '-vf', f"drawtext=fontfile={FONT}:text='{stamp}':x=14:y=h-th-14:fontsize=22:fontcolor=white:"
-                           "box=1:boxcolor=black@0.55:boxborderw=6,format=yuv420p",
-                    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25', '-maxrate', '3M', '-bufsize', '6M',
-                    '-g', str(fps * 2), '-f', 'matroska', '-cluster_time_limit', '1000', '-flush_packets', '1',
-                    '-y', str(self.mkv)]
         self.start()
+
+    def command(self):
+        """ffmpeg makes a film of the pictures. A clip without the time is better than none."""
+        stamp = rf"%{{pts\:localtime\:{int(self.start_wall)}\:%d.%m.%Y %H\\\:%M\\\:%S}}"
+        clock = (f"drawtext={font()}:text='{stamp}':x=14:y=h-th-14:fontsize=22:fontcolor=white:"
+                 'box=1:boxcolor=black@0.55:boxborderw=6,') if font() else ''
+        return [*FFMPEG, '-f', 'mjpeg', '-framerate', str(self.fps), '-i', 'pipe:0', '-an', '-threads', '4',
+                '-vf', f'{clock}format=yuv420p',
+                '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25', '-maxrate', '3M', '-bufsize', '6M',
+                '-g', str(self.fps * 2), '-f', 'matroska', '-cluster_time_limit', '1000', '-flush_packets', '1',
+                '-y', str(self.mkv)]
 
     @property
     def seconds(self):
@@ -210,7 +228,7 @@ class Clip(threading.Thread):
         proc = None
         try:
             self.mkv.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            proc = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+            proc = subprocess.Popen(self.command(), stdin=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
                 for jpeg in iter(self.pictures.get, None):
                     proc.stdin.write(jpeg)

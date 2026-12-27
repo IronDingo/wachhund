@@ -84,6 +84,30 @@ class Hours(unittest.TestCase):
         (t, loud), = h.heard('Movement')
         self.assertTrue(not loud and t < 60, (t, loud))
 
+    def test_a_laptop_without_extras(self):
+        """What is missing is said once, silently; each order that needs it says so, too."""
+        h = self.house()
+        h.power = (True, None)
+        nothing = Path(h.home / 'bin')
+        nothing.mkdir()
+        with mock.patch.dict(os.environ, PATH=str(nothing)):
+            for _ in range(2):
+                h.w.extras()
+            for name in ('siren', 'warn', 'say', 'live'):
+                h.order(name, 'hallo')
+            h.run(1)
+        (said, loud), = [(text, loud) for _, text, loud, _ in h.chat.said if 'some extras' in text]
+        self.assertFalse(loud)
+        for words in ('/siren needs', '/say and /warn need', 'Tailscale', 'wachhund proton'):
+            self.assertIn(words, said)
+        self.assertEqual([len(h.heard(w)) for w in ('No siren', 'I can’t speak', 'No live picture')], [1, 2, 1])
+        self.assertIn('Power: plugged in\n', h.w.status())
+        h.w.extras()                                                # everything is there but Proton: he knows that
+        (h.home / 'state/lacking.json').unlink()
+        (h.home / 'state/proton-on').touch()
+        h.w.extras()
+        self.assertEqual(len(h.heard('some extras')), 1)
+
     def test_noon_with_a_dead_camera(self):
         """No "all quiet" with an old picture."""
         h = self.armed('2026-12-28 11:58')
