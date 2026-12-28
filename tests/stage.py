@@ -2,8 +2,8 @@
 the laptop's own programs. Importing it is enough: from then on nothing that a test starts finds the real desktop,
 speaker, Tailscale or home folder, and the tests pass where there are none.
 
-walk.mp4 is an excerpt of Intel's open sample videos (github.com/intel-iot-devkit/sample-videos); dog.jpg is the
-sample picture of the Darknet project.
+walk.mp4 is an excerpt of Intel's open sample videos (github.com/intel-iot-devkit/sample-videos); dachshund.jpg is cut
+out of "Animals 002.jpg" by Albert Jankowski on Wikimedia Commons (public domain).
 """
 import atexit
 import http.server
@@ -124,8 +124,7 @@ def scenes(folder):
     """Writes the scenes as videos; returns ({name: path}, a picture with a person in it)."""
     frames = walk()
     room, someone = frames[5], frames[60:185]
-    dog = cv2.imread(str(HERE / 'dog.jpg'))[215:545, 125:320]
-    dog = cv2.resize(dog, None, fx=0.9, fy=0.9)
+    dog = cv2.imread(str(HERE / 'dachshund.jpg'))
     person = frames[90][:, 300:900]
 
     def still(seconds, img=room):
