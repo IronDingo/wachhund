@@ -3,7 +3,7 @@
 ## What Wachhund protects against
 
 - **Somebody walks in while you are out.** A photo leaves the laptop at once, so taking the laptop doesn't take the
-  picture back.
+  picture back. The next rings lie ready at ntfy.sh, so smashing it doesn't end them either.
 - **Somebody takes the laptop, or its power or internet.** Unplugging it, closing the lid, covering or turning the
   camera rings at once. If the laptop falls silent while armed, a warning at ntfy.sh rings your phone, usually within
   15 minutes, at the latest after 25.
@@ -21,7 +21,12 @@
   lock screen asks for no password.
 - If a disk is encrypted but opens by itself (with the laptop's TPM chip) and Wachhund doesn't notice that, a restart
   switches it off. Set `unlock_disarms = false` in `config.toml` if yours does.
-- Telegram's servers can read what the bot sends. ntfy.sh learns that an alarm is due, but not whose or where.
+- Telegram's servers can read what the bot sends. ntfy.sh learns in a few words what rings and when (“Person,
+  20:57:03”), but not whose or where, and never gets a picture. Apple or Google pass these messages on to your phone.
+- Whoever knows the name of your ntfy channel can read those words, make your phone ring and end the ringing. The
+  alarm itself they can't switch off. The name is random and lies in `state/ntfy-topic`.
+- ntfy.sh takes 250 messages a day from one internet address. Behind a VPN you share that with strangers. If nothing is
+  left, only Telegram rings, and it tells you that ntfy.sh doesn't answer.
 - Whoever reads the token in `~/.config/wachhund/telegram.env` can write as your bot and take its orders away. Only
   your own account can read that file; programs that run as you can, too.
 - While nobody is logged in (after a restart, or a crash of the desktop) it can open the camera only if your user is in

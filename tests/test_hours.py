@@ -510,6 +510,16 @@ class OnSilent(unittest.TestCase):
         self.assertTrue(again)
         self.assertIn('seen', h.chat.buttons[[text[:8] for _, text, *_ in h.chat.said].index('🚨 Person')])
 
+    def test_warning_after_arming(self):
+        """Something is wrong with the first photo, so it rings. But he has only just left: once is enough."""
+        h = House()
+        self.addCleanup(h.close)
+        h.w.loud.on, h.power = True, (False, 80)
+        h.order('arm', 'now')
+        h.run(12)
+        self.assertEqual([loud for _, loud in h.heard('🟢 Armed')], [True], h.texts())
+        self.assertEqual([news[1] for news in h.rang() if news], [False])
+
     def test_muted(self):
         """Nothing rings while it is muted. Then it does, if there was an alarm; for a note Telegram is enough."""
         for alarm in (True, False):

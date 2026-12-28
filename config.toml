@@ -17,7 +17,7 @@ clip_seconds = 20           # clips leave the flat in pieces of this length
 clips_per_event = 6         # so many clips of one event go to Telegram; all of them stay on the disk and in the backup
 quiet_every_minutes = 10    # movement without a person: a silent photo, at most this often (0 = none)
 daily_photo_hour = 12       # a silent "all quiet" once a day while armed for longer
-bark_after_seconds = 0      # a person is there and you don't react: the laptop warns them, then its siren howls (0 = never)
+bark_after_seconds = 0      # somebody is there and you don't react: a spoken warning, then the siren (0 = never)
 
 [storage]
 max_gb = 3.0                # recordings on this laptop

@@ -21,8 +21,8 @@ APART = 20          # none of them where one from an earlier alarm lies already,
 SOONEST = 12        # ntfy refuses a delay below ten seconds
 LISTEN = 5          # so often it asks whether he pressed the button in ntfy: more would be too much for ntfy.sh
 
-GUIDE = """📱 <b>An alarm that you can’t miss.</b> It rings on silent and in Do Not Disturb, again and again until you \
-react. And it rings when the laptop itself is gone (stolen, switched off, no power or internet). Once, two minutes:
+GUIDE = """📱 <b>An alarm that is hard to miss.</b> It rings on silent and in Do Not Disturb, again and again until \
+you react. And it rings when the laptop itself is gone (stolen, switched off, no power or internet). Once, two minutes:
 
 1. Install the free app “ntfy” (App Store, Google Play or F-Droid). If you have it, update it: an iPhone needs version \
 1.9. Allow whatever it asks for.

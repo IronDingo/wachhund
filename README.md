@@ -40,7 +40,7 @@ recognising people and writing to Telegram, [others can do as well](#compared-wi
 |---|---|
 | a laptop with Linux (systemd) and a webcam that gives MJPEG pictures, as most do; plugged in and left open | see in the dark: in dim light it notices movement but recognises nobody, in a nearly black room it notices nothing, so leave a lamp on |
 | Telegram on your phone | watch more than one room |
-| the free ntfy app, for the case that the laptop itself is gone | call the police; it is no certified alarm system |
+| the free ntfy app, so that it also rings on silent, and when the laptop itself is gone | call the police; it is no certified alarm system |
 | no graphics card: guarding a quiet room took about 17 % of one processor core and 240 MB on the laptop it was built on | send anything while the internet is down; it sends it afterwards, and ntfy rings in the meantime |
 
 ## Set it up
@@ -54,7 +54,7 @@ sh setup.sh
 `setup.sh` tells you which packages are missing and how your distribution installs them; it never runs `sudo` itself. Then it
 fetches the detection model, installs a user service and walks you through the rest: a Telegram bot of your own, the right
 camera, and **a test that makes your phone ring**. Don't skip that one. The very first real alarm went unheard, most likely because
-the phone was on Do Not Disturb.
+the phone was on Do Not Disturb. Since then there is `/phone`, for a ring that comes through all the same.
 
 | System | How far it is tried |
 |---|---|
@@ -70,7 +70,7 @@ Optional, each of them once:
 
 | For | Do this |
 |---|---|
-| the alarm for when the laptop itself is gone | send `/phone` to your bot and follow it (two minutes, free app “ntfy”) |
+| **a ring that is hard to miss**: on silent, in Do Not Disturb, and when the laptop itself is gone | send `/phone` to your bot and follow it (two minutes, free app “ntfy”; an iPhone needs its version 1.9) |
 | the live picture on your phone | install [Tailscale](https://tailscale.com) on the laptop and the phone, then run `sh setup.sh` again |
 | an encrypted second copy of every alarm | `wachhund proton` (Proton Drive; 64-bit Intel and AMD) |
 | a voice for `/say` and `/warn` | install `espeak-ng` |
@@ -108,6 +108,13 @@ The same works in a terminal: `wachhund arm`, `wachhund status`, and so on.
 | a dog, a cat, any other movement | one silent photo, at most every ten minutes |
 | the laptop is off, stolen or offline while armed, or can't get through to Telegram | the ntfy app rings, usually within 15 minutes, at the latest after 25 |
 
+With the ntfy app set up, whatever rings also rings on silent and in Do Not Disturb, again and again for ten minutes, until
+you press a button, send an order, open the live page or unlock the laptop. These rings lie ready at ntfy.sh, so smashing the
+laptop doesn't end them. A note about the program itself, such as a full disk, rings in Telegram only.
+
+It can also bark by itself: set `bark_after_seconds` in `config.toml`, and when somebody is there and you don't react, the
+laptop warns them aloud, and then its siren goes off. That is off by default, because of the neighbours.
+
 After a restart, it depends on the disk: if starting the laptop takes the password of an encrypted disk, it takes you for the owner, tells you
 and switches itself off. Otherwise it stays armed.
 
@@ -120,7 +127,8 @@ Doesn't bite. Sends photos.
 - **The live page:** only devices signed in to your own Tailscale account, and each of them can also switch the alarm off. If you lose
   one, remove it there. Nothing is open to the internet.
 - **Proton Drive**, if you want it: encrypted before it leaves the laptop, kept for 30 days.
-- **ntfy.sh:** learns that a warning is due, not who or where. The channel's name is random.
+- **ntfy.sh:** learns in a few words what rings and when, like “Person, 20:57:03”, or that a warning is due. Never a picture, not who
+  or where. The channel's name is random.
 - **Microsoft:** nothing. The detection library would report usage data there by default; Wachhund switches that off.
 - **Sound is never recorded.** In Germany, secretly recording a conversation is a crime (§ 201 StGB), and pictures from inside a home are
   protected as well (§ 201a StGB). Tell visitors about the camera, switch it off when somebody is with you, and look up the law where
@@ -152,6 +160,7 @@ An alarm that fails silently is worse than none, so most of the work went into t
 - **Old bugs put back:** 27 of them went back into the code, one at a time. The tests caught every one.
 - **Endurance:** 13 staged break-ins within 11 minutes, 13 alarms, 52 clips sent, memory level.
 - **A theft:** the program was cut off in mid-run, as if somebody had taken the laptop. The warning came after 12.8 minutes.
+- **Not yet:** the ring on silent is new, and was only tried with a stand-in for ntfy.sh. `/phone` ends with a test on your own phone.
 
 You can run all of it yourself, without a camera and without sending anything (about a quarter of an hour):
 `.venv/bin/python -m unittest discover -s tests`
@@ -165,7 +174,7 @@ away. Every message is a file until Telegram has it, so neither a crash nor a lo
 |---|---|
 | `camera.py`, `motion.py`, `detect.py` | take the pictures, notice movement, recognise people, dogs and cats |
 | `wachhund.py` | off, arming, armed; events, alarms, power, lid, lock and light |
-| `bot.py`, `outage.py` | Telegram, and the warning at ntfy.sh |
+| `bot.py`, `loud.py`, `outage.py` | Telegram, the ring on silent, and the warning for when the laptop is gone |
 | `backup.py` | the copies on Proton Drive |
 | `web.py`, `page.html` | the live page |
 | `sound.py`, `say.py` | siren and voice |
