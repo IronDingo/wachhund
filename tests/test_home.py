@@ -253,33 +253,49 @@ class Coming(Case):
                 self.assertEqual((h.w.mode, len(self.loud(h))), ('armed', 2), h.texts())
 
     def test_the_phone_stayed_in_the_flat(self):
-        """He forgot it and armed by hand, or it is an old one in a drawer. It is here, but it never came home."""
-        for loses_the_wifi in (False, True):
-            with self.subTest(loses_the_wifi=loses_the_wifi):
-                h = self.house()
+        """The last time he took it with him, now he forgot it and armed by hand. It is here all the time; or it loses
+        the Wi-Fi for some minutes; or it sleeps without Wi-Fi for hours, and the photo of the burglar wakes it."""
+        for case, loses in (('here', ()), ('naps', (60, 250, 70, 250, 70, 250, 70)), ('sleeps', (700, 3600))):
+            with self.subTest(case):
+                h = self.away()
+                h.phone = 'here'
+                h.order('disarm')
                 h.run(70)
                 h.order('arm', 'now')
                 h.run(5)
-                for _ in range(4):
-                    h.phone = 'out' if loses_the_wifi else 'here'
-                    h.run(250, camera=False)
-                    h.phone = 'here'
-                    h.run(70, camera=False)
+                for k, seconds in enumerate(loses):
+                    h.phone = 'out' if k % 2 else 'here'
+                    h.run(seconds, camera=False)
                 h.run(8)
                 h.chat.said.clear()
                 self.assertFalse(self.comes_in(h))
+                h.phone = 'here'
                 h.run(30)
                 self.assertEqual((h.w.mode, ['Person' in text for text in self.loud(h)]), ('armed', [True]), h.texts())
 
-    def test_he_was_out_before_it_was_armed(self):
-        """He came home, armed it by hand and went to the cellar without the phone. That return is no longer news."""
+    def test_he_armed_it_by_hand(self):
+        """And took the phone with him."""
         h = self.house()
-        h.lock = ('Hyprland a', False)
         h.run(70)
+        h.order('arm', 'now')
+        h.run(120, camera=False)
         h.phone = 'out'
-        h.run(400)
-        h.phone, h.lock = 'here', ('Hyprland a', True)
-        h.run(70)
+        h.run(3600, camera=False)
+        h.run(8)
+        h.chat.said.clear()
+        self.comes_in(h)
+        h.phone = 'here'
+        h.run(3)
+        self.assertEqual((h.w.mode, len(self.loud(h))), ('off', 1), h.texts())
+
+    def test_he_was_out_before_it_was_armed(self):
+        """He switched it off from afar and came home. Then he armed it by hand and went out without the phone. That it
+        came home a few minutes ago says nothing about now."""
+        h = self.away()
+        h.order('disarm')
+        h.run(60)
+        h.phone = 'here'
+        h.run(310)
         h.order('arm', 'now')
         h.run(8)
         h.chat.said.clear()

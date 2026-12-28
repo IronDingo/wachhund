@@ -4,8 +4,8 @@ The laptop pings the phone through Tailscale. Only the phone's own key can answe
 where it is: on the laptop's own network it is at home; by a relay, or from anywhere else, it is out. No answer says
 nothing: phones sleep, and their batteries run down.
 
-Only a phone that was out can come home. One that stays in the flat switches nothing off, and whatever fails in here
-leaves things as they are without it: armed, and it rings.
+Only a phone that left with him can come home. One that stays in the flat switches nothing off, and whatever fails in
+here leaves things as they are without it: armed, and it rings.
 """
 import ipaddress
 import json
@@ -21,6 +21,7 @@ import util
 from bot import Order
 
 GONE = 300                  # only answers from elsewhere for so long: it has left
+TAKEN = 600                 # he takes it with him: it leaves so soon after I was armed. One that stays was left behind
 BACK = 600                  # its return counts for so long; whoever comes in later may be somebody else
 EVERY, RARELY = 60, 300     # seconds between two looks; RARELY spares its battery while it is out and nothing waits
 UNSURE = 900                # it has been out for so long, and I still can't arm myself: he should know
@@ -130,7 +131,8 @@ class Him:
         self.lost = False                               # he knows that it doesn't answer any more
         self.place = ''                                 # 'here' or 'out', as soon as that is sure
         self.out_at = None                              # the first answer from elsewhere since the last from here
-        self.back_at = None                             # when it came home, after it was out
+        self.taken = False                              # it left when he left
+        self.back_at = None                             # when it came home, after he had taken it with him
         self.free = False                               # it has been at home since I was switched off: I may arm myself
         self.told = False                               # he knows that I can't arm myself this time
         self.alone = False                              # I armed myself: whatever I say about it, it doesn't ring
@@ -190,7 +192,7 @@ class Him:
         now = time.monotonic()
         self.heard_at, self.lost = now, False
         if where == 'here':
-            if self.place == 'out':
+            if self.place == 'out' and self.taken:
                 self.back_at = now
             self.place, self.out_at, self.free, self.told = 'here', None, True, False
             if self.back_at is not None and now - self.back_at >= BACK:
@@ -202,6 +204,7 @@ class Him:
         self.out_at = now if self.out_at is None else self.out_at
         if now - self.out_at >= GONE:
             self.place, self.back_at = 'out', None
+            self.taken |= self.out_at < self.armed_at + TAKEN
             if self.app.mode == 'off':
                 self.leave(now)
 
@@ -221,7 +224,7 @@ class Him:
                           buttons=[[('🟢 Arm', 'arm now')]])
 
     def came_home(self, now):
-        """Was it out while I was armed, and is it back, for less than ten minutes?"""
+        """Did he take it with him, and is it back, for less than ten minutes?"""
         return (self.place == 'here' and self.back_at is not None and self.back_at >= self.armed_at
                 and now - self.back_at < BACK)
 
@@ -257,7 +260,9 @@ class Him:
                           photo=ring.message.get('photo'), buttons=[[('🟢 That isn’t me: arm', 'arm now')]])
 
     def armed(self):
-        self.armed_at = time.monotonic()
+        """A phone that is left behind may lose the Wi-Fi in its sleep, and my own photo may wake it when somebody comes
+        in. That must not look like coming home. So what counts is that it left when he did."""
+        self.armed_at, self.taken = time.monotonic(), self.place == 'out'
 
     def off(self):
         """Switched off. He may have a reason: until the phone has been at home again, I don't arm myself."""
@@ -285,8 +290,9 @@ class Him:
         and only counts if it was out. So it is of no use to somebody who finds the phone in the flat."""
         if not self.phone or o.data not in self.phone['addresses']:
             return o.reply('Only the phone that /auto knows can say that.')
-        if self.place != 'out':
-            return o.reply('I had not noticed that you were out, so this changes nothing. Unlock the laptop.')
+        if self.place != 'out' or not self.taken:
+            return o.reply('I had not noticed that you left with this phone, so this changes nothing. Unlock the '
+                           'laptop.')
         self.saw('here')
         o.reply('Good. If somebody comes in within the next minutes, I take it that it’s you.')
 

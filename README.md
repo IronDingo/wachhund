@@ -111,8 +111,8 @@ After `/auto` you need no order any more. The laptop asks your phone through you
 - **Somebody else comes in:** the photo comes silently as well, and 30 seconds later it rings (`wait_seconds` in `config.toml`; with 0 it
   rings at once, and the phone switches nothing off). Then only you can switch it off, no longer your phone by itself.
 
-Take the phone with you, with Wi-Fi on. A phone that stays at home switches nothing off, and if it doesn't answer, everything is as without
-`/auto`. If you come back within five minutes, unlock the laptop. What could fool it is on the [security page](.github/SECURITY.md).
+Take the phone with you, with Wi-Fi on. One that stays at home switches nothing off. If yours doesn't answer, or you come back within five
+minutes, unlock the laptop. What could fool it is on the [security page](.github/SECURITY.md).
 
 **With one tap,** if you prefer that: in the iPhone's app Shortcuts, make a shortcut with the action “Get Contents of URL”: the address of
 your live page with `arm` behind it, method POST, and a header `X-Wachhund` with the value `1`. It can sit on the lock screen, the Action
