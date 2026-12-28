@@ -540,10 +540,9 @@ class Wachhund:
             notes.append('😴 Nothing here keeps the laptop awake: it may fall asleep, and I with it.')
         if note := self.lock_note():
             notes.append(note)
-        self.tell('\n'.join([f'{self.announce}, {stamp(f.wall)}. This is what I see.', *notes]), photo=f.jpeg,
-                  loud=bool(notes), note=True, buttons=[[*self.live(), ('🔓 Disarm', 'disarm')]])
-        if notes and self.loud.on:                      # he has only just left, so once is enough
-            self.loud.ring(f'Armed with a warning, {stamp(f.wall)}', again=False)
+        head = f"{self.announce}{', with a warning' * bool(notes)}, {stamp(f.wall)}. This is what I see."
+        self.tell('\n'.join([head, *notes]), photo=f.jpeg, again=False,      # he has only just left: one ring is enough
+                  loud=bool(notes), buttons=[[*self.live(), ('🔓 Disarm', 'disarm')]])
         self.announce = ''
 
     def lock_note(self):
@@ -846,14 +845,14 @@ class Wachhund:
         """The button that opens the live page, if there is one: Telegram refuses a message with a bad address."""
         return [('👁 Live', f'https://{self.web_host}/')] if self.owner else []
 
-    def tell(self, text, loud=False, note=False, **more):
-        """A message of my own accord. loud = it rings; an alarm does so on silent as well, a note about myself doesn't.
-        While muted I only keep its first line, for when the mute ends."""
+    def tell(self, text, loud=False, note=False, again=True, **more):
+        """A message of my own accord. loud = it rings: a note about myself in Telegram, an alarm on silent as well, and
+        again and again. While muted I only keep its first line, for when the mute ends."""
         if time.time() >= self.muted_until:
             self.told_at = time.time()
             if loud and not note and self.mode == 'armed' and self.loud.on:
-                self.loud.ring(text)
-                more['buttons'] = [*more.get('buttons', []), [STOP]]
+                self.loud.ring(text, again)
+                more['buttons'] = [*more.get('buttons', []), *[[STOP]] * again]
             self.bot.send(text, loud=loud, **more)
         elif 'video' not in more:
             self.missed.append((text.split('\n')[0], loud, loud and not note, more.get('photo') if loud else None))

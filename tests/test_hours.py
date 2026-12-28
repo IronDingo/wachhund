@@ -518,8 +518,9 @@ class OnSilent(unittest.TestCase):
         h.w.loud.on, h.power = True, (False, 80)
         h.order('arm', 'now')
         h.run(12)
-        self.assertEqual([loud for _, loud in h.heard('🟢 Armed')], [True], h.texts())
-        self.assertEqual([news[1] for news in h.rang() if news], [False])
+        self.assertEqual([loud for _, loud in h.heard('🟢 Armed, with a warning')], [True], h.texts())
+        (words, again), = [news for news in h.rang() if news]
+        self.assertTrue(words.startswith('Armed, with a warning, ') and not again)
 
     def test_muted(self):
         """Nothing rings while it is muted. Then it does, if there was an alarm; for a note Telegram is enough."""
