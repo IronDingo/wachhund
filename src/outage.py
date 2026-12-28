@@ -59,7 +59,6 @@ class Outage:
             return False
 
     def run(self):
-        http = requests.Session()
         while True:
             wait = self.every
             time.sleep(max(0, self.posted + SETTLE - time.monotonic()))
@@ -68,7 +67,7 @@ class Outage:
                     wait = 30
                 elif self.armed:
                     now = time.strftime('%d.%m. %H:%M')
-                    r = http.post(f'{self.base}/laptop', timeout=20, headers={
+                    r = requests.post(f'{self.base}/laptop', timeout=20, headers={
                         'In': f'{self.due}s', 'Title': 'Wachhund is silent', 'Priority': 'urgent',
                         'Tags': 'rotating_light'},
                         data=f'No sign of life from the laptop since {now}. It is off or stolen, or it has no power, '
@@ -77,7 +76,7 @@ class Outage:
                     self.pending, self.last_ok, self.posted = True, time.time(), time.monotonic()
                     self.failing = None
                 elif self.pending:
-                    r = http.delete(f'{self.base}/laptop', timeout=20)
+                    r = requests.delete(f'{self.base}/laptop', timeout=20)
                     if r.status_code != 404:
                         r.raise_for_status()
                     self.pending, self.failing = False, None

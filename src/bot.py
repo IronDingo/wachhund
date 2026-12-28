@@ -23,6 +23,8 @@ TRIES = 20          # a picture or clip that failed so often: its words go ahead
 RARELY = 600        # ... and from then on it is tried so many seconds apart, for a day
 LONG = 600          # when an alarm has waited so many seconds, he doesn't hear of it: the outage alarm takes over
 KEEP = 30 * 86400   # what Telegram refused stays here for so long
+IDLE = 30           # a connection unused for so many seconds may be dead
+
 
 UNHEARD = """If it doesn’t ring, it is usually one of these, in this order:
 1. Do Not Disturb or a Focus is on. Let Telegram through:
@@ -32,6 +34,11 @@ UNHEARD = """If it doesn’t ring, it is usually one of these, in this order:
 3. Notifications for Telegram are off: in the phone’s own settings, or in Telegram under Settings > Notifications and \
 Sounds.
 4. The phone is switched to silent, or its volume is down."""
+
+
+def clock():
+    """Seconds that go on while the laptop sleeps, unlike time.monotonic()."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
 @dataclass
@@ -125,7 +132,7 @@ class Bot:
         return time.monotonic() - self.reached < LONG and time.time_ns() - oldest < LONG * 1e9
 
     def _send_loop(self, lane):
-        http, pause, wake = requests.Session(), 1, self.lanes[lane][1]
+        http, pause, wake, used = requests.Session(), 1, self.lanes[lane][1], clock()
         tries, broken = collections.Counter(), set()
         while True:
             jobs = [j for j in self._jobs(lane) if j not in broken]
@@ -140,6 +147,8 @@ class Bot:
                 wake.clear()
                 continue
             job = min(jobs, key=lambda j: (tries[j.name], j.name))      # one that fails lets the others go first
+            if clock() - used > IDLE:                   # the first alarm of the night must not find out that it's dead
+                http.close()
             try:
                 wait = self._deliver(http, job)
             except Exception:                           # an odd one must not come back again and again
@@ -149,6 +158,7 @@ class Bot:
                     self._words(job, 'A picture or clip could not be sent.')
                 self._aside(job)
                 wait = None
+            used = clock()
             if wait is None:
                 pause = 1
                 continue
@@ -265,8 +275,7 @@ class Bot:
                 time.sleep(10)
                 continue
             self._found()
-            now = time.clock_gettime(time.CLOCK_BOOTTIME)       # unlike monotonic it goes on while the laptop sleeps
-            late, seen = now - seen > STALE, now
+            late, seen = clock() - seen > STALE, clock()
             for u in answer.get('result', []):
                 offset = u['update_id'] + 1
                 with survive('offset'):                 # a full disk must not keep his orders out

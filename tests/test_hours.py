@@ -584,6 +584,18 @@ class Trouble(unittest.TestCase):
             self.assertEqual(b.waiting('now'), 1)
             self.assertTrue(b.well())
 
+    def test_idle_connection(self):
+        """The other end dropped the idle connection without a word: that must not cost the next message a second."""
+        with mock.patch.object(bot, 'IDLE', 0.2):
+            b, self.world.stale = self.bot(), 0.3
+            for text in ('one', 'two'):
+                start = time.time()
+                b.send(text, loud=True)
+                got = self.world.wait(lambda m, text=text: m[2].get('text') == text, 5, text)
+                self.assertLess(got[0] - start, 0.4)
+                time.sleep(0.6)
+            self.assertEqual(self.log, [])
+
     def test_outage_alarm_needs_telegram(self):
         """No sign of life goes to ntfy while alarms can't get out: the warning there must ring."""
         well = threading.Event()

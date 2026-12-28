@@ -238,6 +238,7 @@ class World(http.server.ThreadingHTTPServer):
         self.bots = {'TEST:TOKEN': 'rehearsal_bot'}         # token: name
         self.sent, self.ntfy, self.inbox = [], [], []       # (time, method, fields, files); (time, verb, path, headers)
         self.down, self.refuse, self.choke, self.number = False, None, None, 100
+        self.stale = None                                   # a connection idle for so many seconds is dead
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     def say(self, text, chat=42, sender=None, age=0, press=False, name='Ada'):
@@ -267,6 +268,7 @@ class World(http.server.ThreadingHTTPServer):
 
 class Hand(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
+    used = None                                             # when this connection was last of use
 
     def log_message(self, *args):
         pass
@@ -280,11 +282,12 @@ class Hand(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
         except OSError:
             self.close_connection = True                # the program was stopped while it waited
+        self.used = time.time()
 
     def handle_any(self):
         world, now = self.server, time.time()
         body = self.rfile.read(int(self.headers.get('Content-Length') or 0))
-        if world.down:
+        if world.down or (world.stale and self.used and now - self.used > world.stale):
             self.close_connection = True
             return self.connection.close()
         path = urllib.parse.urlsplit(self.path)
