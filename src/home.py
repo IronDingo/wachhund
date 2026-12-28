@@ -41,7 +41,9 @@ Whoever takes your phone can come in without a ring.
 COMING = """the photo comes at once, but silently. If your phone has come home as well, or you unlock the laptop, I \
 switch myself off. Otherwise it rings after {} seconds."""
 ON = """✅ On: I know you by {name}. Try it: lock the laptop, take the phone out for ten minutes, and come back in.
+If you haven’t set up /phone yet, do it now: it rings if somebody breaks the laptop before it can ring itself.
 /auto shows how it is doing, “/auto off” ends it."""
+BLIND = '\n\nBut on this desktop I can’t see whether the screen is locked, so I can’t arm myself: send /arm as before.'
 NO_PHONE = """I know you by your phone. For that, Tailscale has to run on this laptop and on the phone, signed in with \
 the same account: tailscale.com/download. Then send /auto again."""
 NOT_HERE = """{names} doesn’t answer from this network. Is it in the same Wi-Fi as this laptop (not in the one for \
@@ -121,8 +123,8 @@ class Him:
     def __init__(self, app, file):
         self.app, self.file = app, file
         self.seconds = app.cfg['arming'].get('wait_seconds', 30)
-        found = util.load(file, {})                     # /auto writes it
-        self.phone = found if set(found) == {'name', 'addresses', 'router'} else None
+        found = util.load(file, None)                   # /auto writes it
+        self.phone = found if isinstance(found, dict) and found.keys() == {'name', 'addresses', 'router'} else None
         self.looking, self.next_look, self.last = False, 0.0, ''
         self.heard_at = time.monotonic()                # its last answer
         self.lost = False                               # he knows that it doesn't answer any more
@@ -311,7 +313,7 @@ class Him:
         if not (near and network):
             return o.reply(NOT_HERE.format(names=' or '.join(sorted(found))), buttons=[[('Look again', 'auto')]])
         only = len(near) == 1
-        pick = int(arg) if arg.isdigit() else 1 if arg == 'on' and only else 0
+        pick = int(arg) if arg.isdecimal() else 1 if arg == 'on' and only else 0
         if not 1 <= pick <= len(near):
             how = ('Switch it on with the button, or with “/auto on”.' if only else 'Which one do you always have with '
                    'you? ' + ', '.join(f'“/auto {k}”: {name}' for k, (name, _) in enumerate(near, 1)))
@@ -324,7 +326,7 @@ class Him:
             util.save(self.file, self.phone)
         self.unlocked()                                 # what was known of another phone doesn't count
         self.saw('here')
-        o.reply(ON.format(name=name))
+        o.reply(ON.format(name=name) + BLIND * (util.locked()[1] is None))
 
     def status(self):
         where = {'here': 'at home', 'out': f'out since {clock(self.out_at or 0)}', '': 'not found yet'}[self.place]

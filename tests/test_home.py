@@ -507,12 +507,17 @@ class Guide(Case):
             h.run(1)
             self.assertIn(words, h.chat.said[-1][1])
         self.assertEqual(h.w.him.phone['addresses'], [ADDRESS])
+        self.assertNotIn('so I can’t arm myself', h.chat.said[-1][1])
+        h.lock = ('', None)                                         # a desktop that doesn't tell
+        h.order('auto', '1')
+        h.run(1)
+        self.assertIn('so I can’t arm myself', h.chat.said[-1][1])
 
     def test_a_broken_file(self):
         """It is as if /auto had never been sent; the watch goes on."""
         h = House()
         self.addCleanup(h.close)
-        for words in ('', '[]', '{}', '{"name": "phone"}', 'rubbish'):
+        for words in ('', '5', '[]', '{}', '{"name": "phone"}', 'rubbish'):
             (h.home / 'state/phone.json').write_text(words)
             self.assertIsNone(home.Him(h.w, h.home / 'state/phone.json').phone)
 
