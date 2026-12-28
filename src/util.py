@@ -100,10 +100,10 @@ def _word(path):
         return ''
 
 
-def _said(*command):
+def output(*command, timeout=2):
     """What a small command prints, or '' if it fails. The watch waits for it, so it may not take long."""
     try:
-        r = subprocess.run(command, capture_output=True, text=True, errors='replace', timeout=2)
+        r = subprocess.run(command, capture_output=True, text=True, errors='replace', timeout=timeout)
         return '' if r.returncode else r.stdout
     except (OSError, subprocess.SubprocessError):
         return ''
@@ -132,10 +132,10 @@ def lid_closed():
 def disk_password():
     """Does starting this laptop take a password? Yes if this program lies on an encrypted disk that doesn't open itself
     with the laptop's own chip (TPM)."""
-    disk = _said('findmnt', '-no', 'SOURCE', '--target', str(Path(__file__).resolve().parent)).split('[')[0].strip()
+    disk = output('findmnt', '-no', 'SOURCE', '--target', str(Path(__file__).resolve().parent)).split('[')[0].strip()
     itself = shutil.which('clevis') or re.search('tpm2|snapd_recovery', _word(Path('/proc/cmdline'))
                                                  + _word(Path('/etc/crypttab')))
-    return bool(disk) and not itself and 'crypt' in _said('lsblk', '-sno', 'TYPE', disk).split()
+    return bool(disk) and not itself and 'crypt' in output('lsblk', '-sno', 'TYPE', disk).split()
 
 
 # --- the lock screen ------------------------------------------------------------------------------------------------
@@ -162,7 +162,7 @@ def _logind():
     """GNOME and KDE Plasma tell logind when they lock and unlock. If a desktop doesn't, it always says "open"."""
     if _opens_without_password():
         return '', None
-    lines = _said('loginctl', 'show-session', 'auto', '-p', 'Id', '-p', 'Active', '-p', 'LockedHint').splitlines()
+    lines = output('loginctl', 'show-session', 'auto', '-p', 'Id', '-p', 'Active', '-p', 'LockedHint').splitlines()
     said = dict(line.split('=', 1) for line in lines if '=' in line)
     try:
         # A restarted logind has forgotten every lock and says "open". So the name says which run of it speaks.

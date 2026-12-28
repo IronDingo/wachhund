@@ -19,7 +19,8 @@ from bot import Order
 from util import short
 
 MEDIA = re.compile(r'\d{4}-\d\d-\d\d/\d{6}(-\d+)?(-alarm)?\.(mp4|jpg)')
-ORDERS = {'arm', 'disarm', 'look', 'siren', 'quiet', 'warn', 'mute', 'status', 'events', 'backup', 'ring'}
+ORDERS = {'arm', 'disarm', 'look', 'siren', 'quiet', 'warn', 'mute', 'status', 'events', 'backup', 'ring', 'auto',
+          'coming'}
 BY_TELEGRAM = {'photo', 'clip', 'phone'}         # their answer is more than a line of text
 TYPES = {'mp4': 'video/mp4', 'jpg': 'image/jpeg'}
 
@@ -121,7 +122,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if name not in ORDERS:
             return self.answer(404, b'no such order')
         back = queue.Queue()
-        self.server.app.orders.put(Order(name, arg, lambda text, **more: back.put(text), by=by))
+        device = None if self.server.local else self.headers.get('X-Forwarded-For')     # Tailscale's proxy sets it
+        self.server.app.orders.put(Order(name, arg, lambda text, **more: back.put(text), device, by))
         try:
             self.answer(200, back.get(timeout=15).encode())
         except queue.Empty:

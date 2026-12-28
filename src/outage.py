@@ -32,6 +32,7 @@ class Outage:
         self.base, self.log, self.due, self.every = f'{server}/{topic}', log, due, every
         self.well = well            # does Telegram work?
         self.armed, self.armed_at = False, 0.0
+        self.soon = None            # the warning is due after so many seconds, instead of `due`
         self.failing = None         # clock time since which ntfy doesn't answer
         self.pending = True         # a warning may still lie there from an earlier run
         self.last_ok = 0.0          # clock time of the last sign of life
@@ -42,7 +43,12 @@ class Outage:
         forever('outage alarm', self.run)
 
     def set(self, armed):
-        self.armed, self.armed_at = armed, time.time()
+        self.armed, self.armed_at, self.soon = armed, time.time(), None
+        self.wake.set()
+
+    def hurry(self, seconds):
+        """While a ring waits for a sign of him, the warning is due so soon: he may be a burglar. None = as usual."""
+        self.soon = seconds
         self.wake.set()
 
     def ready(self):
@@ -69,7 +75,7 @@ class Outage:
                 elif self.armed:
                     now = time.strftime('%d.%m. %H:%M')
                     r = http.post(f'{self.base}/laptop', timeout=20, headers={
-                        'In': f'{self.due}s', 'Title': 'Wachhund is silent', 'Priority': 'urgent',
+                        'In': f'{self.soon or self.due}s', 'Title': 'Wachhund is silent', 'Priority': 'urgent',
                         'Tags': 'rotating_light'},
                         data=f'No sign of life from the laptop since {now}. It is off or stolen, or it has no power, '
                              'no internet or no way to Telegram. It was armed.')

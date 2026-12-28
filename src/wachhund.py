@@ -5,6 +5,7 @@
   wachhund status          what it is doing
   wachhund arm [now]       switch on: locks the laptop, 60 seconds to leave ("now" = at once)
   wachhund disarm          switch off: the camera is closed, its light goes out
+  wachhund auto [on|off]   arms itself when you leave, and knows you by your phone when you come home
   wachhund photo | clip    a picture or ten seconds of video to Telegram
   wachhund events          the last events
   wachhund ring            rings your phone like an alarm: would you hear it?
@@ -30,7 +31,7 @@ import threading
 import time
 import tomllib
 import traceback
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import util
@@ -56,6 +57,7 @@ SAME_VIEW = 0.5         # below this likeness the camera looks at something else
 
 HELP = """/arm – switch on: locks the laptop, 60 seconds to leave (“/arm now” = at once)
 /disarm – switch off, the camera is closed (unlocking the laptop usually does the same)
+/auto – arms itself when you leave, knows you when you come home (“/auto off” ends it)
 /photo – a picture now
 /clip – ten seconds of video now
 /live – the live picture, on your own devices only
@@ -104,6 +106,7 @@ class Wachhund:
         from bot import Bot, credentials
         from camera import Camera
         from detect import Detector
+        from home import Him
         from motion import Motion
         from outage import Outage, topic
         from sound import Sound
@@ -131,8 +134,10 @@ class Wachhund:
                              cfg['backup']['keep_days'], log, lambda text: self.tell(text, loud=True))
         self.awake = util.StayAwake()
         self.owner, self.web_host = tailscale()
+        self.him = Him(self, self.states / 'phone.json')
 
         self.mode, self.since, self.arm_at = 'off', time.time(), 0.0
+        self.greeting = '🟢 Armed'                      # the first words once it is
         self.announce = ''                              # said with a photo once the camera has settled
         self.settled = 0.0                              # the display is off (monotonic), the light won't change again
         self.warm = None                                # from then on it watches
@@ -231,11 +236,12 @@ class Wachhund:
             return
         self.ticked = now
         util.tell_systemd('WATCHDOG=1')
+        self.him.second(now)
         if self.lock_at and now >= self.lock_at:
             self.lock_at = None
             util.lock_screen()
         if self.mode == 'arming' and now >= self.arm_at:
-            self.go_armed('🟢 Armed')
+            self.go_armed(self.greeting)
             if self.unheard():
                 self.say_unheard()
         if self.mode != 'off':
@@ -363,7 +369,7 @@ class Wachhund:
         ev.alarmed, ev.alarm_at, ev.follow = True, f.t, itertools.chain(FOLLOW_UPS, itertools.count(STILL, STILL))
         ev.due = next(ev.follow)
         picture = jpeg(img)
-        self.tell(f'{WORDS[kind]}, {stamp(f.wall)}', photo=picture, loud=self.may_ring(kind, gap), buttons=[
+        self.somebody(f'{WORDS[kind]}, {stamp(f.wall)}', kind, gap, photo=picture, buttons=[
             [*self.live(), ('🔓 Disarm', 'disarm')],
             [('🔔 Siren', 'siren'), ('🗣 Warning', 'warn'), ('🔕 Mute 30 min', 'mute')]])
         file = self.recordings / day(f.wall) / f"{time.strftime('%H%M%S', time.localtime(f.wall))}-alarm.jpg"
@@ -399,8 +405,7 @@ class Wachhund:
                       'rings, as long as the camera can still make it out. In full darkness it sees nothing: leave a '
                       'lamp on next time.')
         elif sudden:
-            self.tell(f'💡 A light went on in the dark flat, {stamp(f.wall)}', photo=f.jpeg,
-                      loud=self.may_ring('lamp', 60))
+            self.somebody(f'💡 A light went on in the dark flat, {stamp(f.wall)}', 'lamp', 60, photo=f.jpeg)
 
     # --- events and clips -------------------------------------------------------------------------------------------
 
@@ -495,6 +500,7 @@ class Wachhund:
         (self.plugged, self.level), self.lid = util.power(), util.lid_closed()
         self.awake.hold(True)
         self.outage.set(True)
+        self.him.armed()
         self.save()
 
     def introduce(self, f, look):
@@ -543,6 +549,7 @@ class Wachhund:
                 util.lock_session()                     # for some seconds, but not one that was ordered
         elif closed is False and twice and which == self.lock_seen and self.cfg['arming']['unlock_disarms']:
             self.tell(self.go_off(f'the laptop was unlocked with your password at {stamp()}'), loud=True)
+            self.him.unlocked()
         elif self.lock_seen and now - self.lock_known > 60:
             self.lock_seen = ''
             self.save()
@@ -607,6 +614,7 @@ class Wachhund:
         self.wants.clear()
         self.awake.hold(False)
         self.outage.set(False)
+        self.him.off()
         since, self.since = self.since, time.time()
         self.save()
         text = f"⚪ Disarmed{f': {why}' if why else ''}. The camera is off."
@@ -618,12 +626,12 @@ class Wachhund:
 
     # --- orders -----------------------------------------------------------------------------------------------------
 
-    def do_arm(self, o):
+    def do_arm(self, o, greeting='🟢 Armed'):
         if self.mode == 'armed':
             return o.reply(f"Already armed since {time.strftime('%a %H:%M', time.localtime(self.since))}.")
         delay = 0 if o.arg.lower() in ('now', '0', 'jetzt') else self.cfg['arming']['delay_seconds']
         self.mode, self.arm_at, self.lock_seen, self.lock_now = 'arming', time.monotonic() + delay, '', None
-        self.muted_until = 0.0
+        self.muted_until, self.greeting = 0.0, greeting
         self.awake.hold(True)
         self.save()
         lost = self.unheard()
@@ -640,6 +648,22 @@ class Wachhund:
         then = f'{lost} I arm all the same, and send what I see as soon as I can.' if lost else 'A photo follows.'
         o.reply(f'⏳ Armed in {delay} seconds. {then}' if delay else f'⏳ Arming. {then}',
                 buttons=[[('Stop', 'disarm')]])
+
+    def do_arm_now(self, o):
+        """A button carries no "now"."""
+        self.do_arm(replace(o, arg='now'))
+
+    def do_auto(self, o):
+        self.him.guide(o)
+
+    def do_auto_on(self, o):
+        self.him.guide(replace(o, arg='on'))
+
+    def do_auto_off(self, o):
+        self.him.guide(replace(o, arg='off'))
+
+    def do_coming(self, o):
+        self.him.coming(o)
 
     def unheard(self):
         """What he must know while nothing gets through; '' if all is well."""
@@ -799,6 +823,12 @@ class Wachhund:
         elif 'video' not in more:
             self.missed.append((text.split('\n')[0], loud, more.get('photo') if loud else None))
 
+    def somebody(self, words, kind, gap, **message):
+        """Somebody is there: it rings, if this kind didn't a moment ago, and if it can't wait for a sign of him."""
+        rings = self.may_ring(kind, gap)
+        wait = self.him.waits(words, **message) if rings else ''
+        self.tell(words + wait, loud=rings and not wait, **message)
+
     def may_ring(self, kind, gap):
         now = time.monotonic()
         if now - self.louds.get(kind, -1e9) < gap:
@@ -837,6 +867,8 @@ class Wachhund:
                 f'set, last sign of life {stamp(self.outage.last_ok, False)}' if self.outage.ready() else
                 'NOT set, ntfy.sh does not answer' if self.outage.failing else
                 'NOT set yet' if self.bot.well() else 'NOT set, Telegram can’t be reached'))
+        if self.him.phone:
+            lines.append(self.him.status())
         if n := self.bot.waiting():
             lines.append(f'Messages waiting: {n}')
         return '\n'.join(lines)
@@ -901,7 +933,7 @@ class Wachhund:
         for folder in (self.ram, self.states):          # in memory as well: the disk may be full
             with survive('state'):
                 util.save(folder / 'state.json', {'mode': self.mode, 'since': self.since, 'lock_seen': self.lock_seen,
-                                                  'boot': util.boot_id(), 'at': time.time()})
+                                                  'boot': util.boot_id(), 'at': time.time(), **self.him.state()})
 
     def restore(self):
         """After a restart: carry on as before, and rescue clips that were cut off."""
@@ -918,6 +950,7 @@ class Wachhund:
                 seen = old.get('lock_seen')             # the first version only wrote down that there was one
                 self.lock_seen, self.lock_known = seen if isinstance(seen, str) else '', time.monotonic()
                 self.go_armed('🟢 Armed again after a restart')
+                self.him.restore(old)
                 self.since = old.get('since', self.since)
                 self.save()
             elif self.cfg['arming']['unlock_disarms'] and util.disk_password():
@@ -928,6 +961,8 @@ class Wachhund:
                 self.tell('The laptop was started again while I was armed, so I stay armed. If it was you, switch me '
                           'off with /disarm.', loud=True)
                 self.go_armed('🟢 Armed again')
+                self.him.restore(old)
+                self.save()
         cut = list(self.recordings.rglob('*.mkv'))
         if cut:
             util.forever('rescue', lambda: self.rescue(cut))
@@ -1078,7 +1113,7 @@ def main(args):
         dress(Direct(HOME, found[0]), HERE, MENU)
     elif name == 'proton':
         proton()
-    elif name in ('status', 'arm', 'disarm', 'photo', 'clip', 'events', 'ring', 'phone'):
+    elif name in ('status', 'arm', 'disarm', 'auto', 'photo', 'clip', 'events', 'ring', 'phone'):
         print(ask(name, arg))
     else:
         print(__doc__)
