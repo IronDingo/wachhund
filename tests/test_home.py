@@ -26,9 +26,10 @@ PHONE = {'name': 'phone', 'addresses': [ADDRESS, 'fd7a:115c:a1e0::7'], 'router':
 class Case(unittest.TestCase):
 
     def house(self, phone='here', seconds=30, **kw):
-        """/auto has been set up, and he is at home."""
+        """/phone and /auto have been set up, and he is at home."""
         h = House(**kw)
         self.addCleanup(h.close)
+        h.w.loud.turn(True)
         util.save(h.home / 'state/phone.json', PHONE)
         h.w.him.phone, h.w.him.seconds, h.phone = PHONE, seconds, phone
         h.w.outage.ready = lambda: True
@@ -346,13 +347,17 @@ class Coming(Case):
         self.assertEqual(len(self.loud(h)), 2, h.texts())
 
     def test_it_waits_only_if_all_is_well(self):
-        """Otherwise it rings at once, as without /auto: if he wants that, if the warning at ntfy.sh isn't set (then
-        smashing the laptop within these seconds would silence it), if Telegram is away, or if something breaks."""
+        """Otherwise it rings at once, as without /auto: if he wants that, if smashing the laptop within these seconds
+        would silence it (he hasn't set up the app ntfy, or no warning lies there), if Telegram is away, or if something
+        breaks."""
         def nothing(h):
             h.w.him.phone = None
 
         def zero(h):
             h.w.him.seconds = 0
+
+        def no_app(h):
+            h.w.loud.turn(False)
 
         def no_net(h):
             h.w.outage.ready = lambda: False
@@ -362,7 +367,7 @@ class Coming(Case):
 
         def a_mistake(h):
             h.w.outage.hurry = None
-        for what in (nothing, zero, no_net, no_telegram, a_mistake):
+        for what in (nothing, zero, no_app, no_net, no_telegram, a_mistake):
             with self.subTest(what.__name__):
                 h = self.away()
                 what(h)
@@ -558,6 +563,12 @@ class Guide(Case):
         self.assertIn('Switch it on with the button', asks())
         self.assertFalse(file.exists() or h.w.him.phone)
         self.assertNotIn('By itself', h.w.status())
+        missing = '/phone is set up', 'until then it rings as soon as you come in', '/phone is set up'
+        for ready in (False, True):                                 # without the app ntfy no ring waits, and it says so
+            h.w.loud.turn(ready)
+            h.w.him.phone = None
+            for words, said in zip(missing, (asks(), asks('on'), h.w.status()), strict=True):
+                self.assertEqual(words in said, not ready, said)
         h.order('auto', 'on')
         h.run(1)
         self.assertIn('✅ On: I know you by phone', h.chat.said[-1][1])

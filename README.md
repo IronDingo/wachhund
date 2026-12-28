@@ -101,7 +101,9 @@ The same works in a terminal: `wachhund arm`, `wachhund status`, and so on. So i
 
 ### By itself
 
-After `/auto` you need no order any more. The laptop asks your phone through your own Tailscale network where it is.
+After `/phone` and `/auto` you need no order any more. The laptop asks your phone through your own Tailscale network where it is. Without
+`/phone` it arms itself all the same, but then it rings as soon as you come in instead of waiting for you: if somebody broke the laptop
+meanwhile, only the ntfy app could still ring.
 
 - **You leave:** your phone has been out for five minutes, and the laptop is locked. It arms itself and sends you the photo, silently. The
   button under it switches it off again, for example when somebody is still at home. Between midnight and five it only asks, because a
@@ -139,8 +141,8 @@ laptop doesn't end them. A note about the program itself, such as a full disk, r
 It can also bark by itself: set `bark_after_seconds` in `config.toml`, and when somebody is there and you don't react, the
 laptop warns them aloud, and then its siren goes off. That is off by default, because of the neighbours.
 
-With `/auto`, a person, movement in the dark and a light wait 30 seconds for a sign that it's you; the silent photo comes at once. Whatever
-is done to the laptop itself still rings at once.
+With `/auto` and `/phone`, a person, movement in the dark and a light wait 30 seconds for a sign that it's you; the silent photo comes at
+once. Whatever is done to the laptop itself still rings at once.
 
 After a restart, it depends on the disk: if starting the laptop takes the password of an encrypted disk, it takes you for the owner, tells you
 and switches itself off. Otherwise it stays armed.
@@ -187,7 +189,9 @@ An alarm that fails silently is worse than none, so most of the work went into t
 - **Old bugs put back:** 27 of them went back into the code, one at a time. The tests caught every one.
 - **Endurance:** 13 staged break-ins within 11 minutes, 13 alarms, 52 clips sent, memory level.
 - **A theft:** the program was cut off in mid-run, as if somebody had taken the laptop. The warning came after 12.8 minutes.
-- **Not yet:** the ring on silent is new, and was only tried with a stand-in for ntfy.sh. `/phone` ends with a test on your own phone.
+- **The ring on silent, at the real ntfy.sh:** the first one was accepted after 0.4 seconds, eight more lay ready. After a press of the button
+  all of them were taken back within 5 seconds, and none came later.
+- **Not yet:** that ring on a real phone (`/phone` ends with a test on yours), and `/auto` in daily life.
 
 You can run all of it yourself, without a camera and without sending anything (about a quarter of an hour):
 `.venv/bin/python -m unittest discover -s tests`

@@ -24,9 +24,9 @@
 - After `/auto`, the phone in your pocket is a key: whoever steals it, unlocked or not, can come in without a ring. You
   still get the photo, and the message that it has switched itself off rings. If you lose the phone, remove it from your
   Tailscale network.
-- After `/auto`, a burglar has 30 seconds before it rings. If the laptop falls silent within them, ntfy.sh rings after a
-  minute, provided that you have set up its app (`/phone`). If you don't want that, set `wait_seconds = 0`: then it still
-  arms itself, but the phone switches nothing off.
+- After `/auto` and `/phone`, a burglar has 30 seconds before it rings. If the laptop falls silent within them, ntfy.sh
+  rings after a minute. Without its app nothing could, so until `/phone` is set up no ring waits. If you don't want to
+  wait at all, set `wait_seconds = 0`: then it still arms itself, but the phone switches nothing off.
 - `/auto` knows that the phone is in your network, not that it is in your flat. If you come back but stay at a
   neighbour's, whoever walks in within ten minutes is taken for you. And somebody who is already in your network and
   knows how could pass the laptop's questions on to your phone far away, so that it seems to be back.

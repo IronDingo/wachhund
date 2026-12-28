@@ -41,9 +41,11 @@ Whoever takes your phone can come in without a ring.
 {how}"""
 COMING = """the photo comes at once, but silently. If your phone has come home as well, or you unlock the laptop, I \
 switch myself off. Otherwise it rings after {} seconds."""
+AT_ONCE = """it rings at once, as before, until /phone is set up. From then on I wait {} seconds for a sign that it’s \
+you. Not without that app: if somebody broke the laptop meanwhile, nothing else could still ring."""
 ON = """✅ On: I know you by {name}. Try it: lock the laptop, take the phone out for ten minutes, and come back in.
-If you haven’t set up /phone yet, do it now: it rings if somebody breaks the laptop before it can ring itself.
 /auto shows how it is doing, “/auto off” ends it."""
+FIRST = '\n\nDo /phone as well, it takes two minutes: until then it rings as soon as you come in.'
 BLIND = '\n\nBut on this desktop I can’t see whether the screen is locked, so I can’t arm myself: send /arm as before.'
 NO_PHONE = """I know you by your phone. For that, Tailscale has to run on this laptop and on the phone, signed in with \
 the same account: tailscale.com/download. Then send /auto again."""
@@ -232,10 +234,11 @@ class Him:
 
     def waits(self, words, **message):
         """Somebody came in. May the ring wait for a sign of him? Returns the words that say so, or '' to ring now. It
-        only waits while everything else works, because these seconds belong to a burglar as well."""
+        only waits while everything else works, because these seconds belong to a burglar as well: if he breaks the
+        laptop, nothing but the app ntfy can still ring."""
         try:
-            now = time.monotonic()
-            if not (self.phone and self.seconds and self.app.outage.ready()) or self.rang or self.app.unheard():
+            now, app = time.monotonic(), self.app
+            if not (self.phone and self.seconds and app.loud.on and app.outage.ready()) or self.rang or app.unheard():
                 return ''
             if not self.ring:
                 self.ring, self.next_look = Ring(now + self.seconds, words, message), now
@@ -323,7 +326,8 @@ class Him:
         if not 1 <= pick <= len(near):
             how = ('Switch it on with the button, or with “/auto on”.' if only else 'Which one do you always have with '
                    'you? ' + ', '.join(f'“/auto {k}”: {name}' for k, (name, _) in enumerate(near, 1)))
-            coming = COMING.format(self.seconds) if self.seconds else 'it rings at once, as before.'
+            coming = ((COMING if self.app.loud.on else AT_ONCE).format(self.seconds) if self.seconds else
+                      'it rings at once, as before.')
             return o.reply(EXPLAIN.format(name=' and '.join(n for n, _ in near), coming=coming, how=how),
                            buttons=[[('✅ Switch it on', 'auto on')]] if only else None)
         name, addresses = near[pick - 1]
@@ -332,10 +336,15 @@ class Him:
             util.save(self.file, self.phone)
         self.unlocked()                                 # what was known of another phone doesn't count
         self.saw('here')
-        o.reply(ON.format(name=name) + BLIND * (util.locked()[1] is None))
+        o.reply(ON.format(name=name) + FIRST * self.hasty() + BLIND * (util.locked()[1] is None))
+
+    def hasty(self):
+        """Does it ring as soon as he comes in, only because /phone is missing?"""
+        return bool(self.seconds) and not self.app.loud.on
 
     def status(self):
         where = {'here': 'at home', 'out': f'out since {clock(self.out_at or 0)}', '': 'not found yet'}[self.place]
         silent = time.monotonic() - self.heard_at > 2 * RARELY
         return (f"By itself: on. {self.phone['name']} is {where}"
-                + (f', but has not answered since {clock(self.heard_at)}' if silent else ''))
+                + (f', but has not answered since {clock(self.heard_at)}' if silent else '')
+                + '. When you come in it rings at once, until /phone is set up' * self.hasty())
