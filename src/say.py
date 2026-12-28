@@ -1,10 +1,12 @@
 """Text in (stdin), speech out (a WAV file). Runs in Kokoro's own Python: say.py OUT.wav LANGUAGE"""
+import os
 import sys
 from pathlib import Path
 
-import onnxruntime as ort
-import soundfile as sf
-from kokoro_onnx import Kokoro
+os.environ['ORT_DISABLE_TELEMETRY'] = '1'       # before the import, as in detect.py: it would report to Microsoft
+import onnxruntime as ort           # noqa: E402
+import soundfile as sf              # noqa: E402
+from kokoro_onnx import Kokoro      # noqa: E402
 
 MODELS = Path.home() / '.local/share/kokoro-onnx/models'
 

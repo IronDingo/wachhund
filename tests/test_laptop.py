@@ -262,14 +262,35 @@ class Speaker(stage.Case):
         self.assertEqual((self.used('pw-play'), (self.dir / 'warning.wav').exists()), ([], False))
 
 
-class Detector(stage.Case):
+VOICE = {'onnxruntime': '''import os
+assert os.environ.get('ORT_DISABLE_TELEMETRY') == '1', 'it would report'
+SessionOptions, InferenceSession = type('Options', (), {}), lambda *args: None
+''', 'kokoro_onnx': '''class Kokoro:
+    from_session = classmethod(lambda cls, *args: cls())
+    create = lambda self, text, **how: (f"{how['lang']}: {text}", 24000)
+''', 'soundfile': "write = lambda out, audio, rate: open(out, 'w').write(audio)"}
 
-    def test_reports_to_nobody(self):
-        """Left alone, its library sends its maker a report about this laptop, and keeps a number for it at home."""
-        env = {k: v for k, v in os.environ.items() if k != 'ORT_DISABLE_TELEMETRY'}
-        subprocess.run([sys.executable, '-c', 'from detect import Detector; Detector()'], check=True, env=env,
+
+class Reports(stage.Case):
+    """Left alone, onnxruntime sends its maker a report about this laptop, and keeps a number for it at home."""
+
+    def setUp(self):
+        super().setUp()
+        self.set(mock.patch.dict(os.environ))
+        os.environ.pop('ORT_DISABLE_TELEMETRY', None)
+
+    def test_detector(self):
+        subprocess.run([sys.executable, '-c', 'from detect import Detector; Detector()'], check=True,
                        cwd=stage.CODE / 'src')
         self.assertEqual(list(self.laptop.home.rglob('*')), [])
+
+    def test_voice(self):
+        """It runs in a Python of its own. Here all of that is a stand-in."""
+        for name, code in VOICE.items():
+            (self.dir / f'{name}.py').write_text(code)
+        subprocess.run([sys.executable, str(stage.CODE / 'src/say.py'), str(self.dir / 'x.wav'), 'en-us'], check=True,
+                       input='Come here', text=True, env={**os.environ, 'PYTHONPATH': str(self.dir)})
+        self.assertEqual((self.dir / 'x.wav').read_text(), 'en-us: Come here')
 
 
 class Extras(stage.Case):
