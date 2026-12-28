@@ -93,7 +93,7 @@ service() {     # one that runs already is left alone: it may be on guard
         echo 'It runs already. After an update: systemctl --user restart wachhund (armed stays armed)'
     systemctl --user enable --force --now "$PWD/wachhund.service"
     # without this it would end with the desktop, also when that crashes
-    loginctl enable-linger || echo 'It stops when you log out.'
+    loginctl enable-linger "$(id -un)" || echo 'It stops when you log out.'
     if have tailscale && tailscale status > /dev/null 2>&1; then
         port=$(sed -n 's/^port *= *\([0-9]*\).*/\1/p' config.toml)
         tailscale serve --bg --https=8443 "http://127.0.0.1:$port" || echo 'No live page yet; the rest works.'

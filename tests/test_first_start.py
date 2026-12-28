@@ -5,6 +5,7 @@
 import json
 import os
 import pty
+import pwd
 import re
 import select
 import shutil
@@ -338,7 +339,8 @@ class Script(stage.Case):
         self.assertEqual(calls, 2 * [
             'ffmpeg -hide_banner -encoders', 'uv sync --frozen',
             f'systemctl --user enable --force --now {self.code}/wachhund.service',
-            'loginctl enable-linger', 'tailscale status', 'tailscale serve --bg --https=8443 http://127.0.0.1:8790',
+            f'loginctl enable-linger {pwd.getpwuid(os.getuid()).pw_name}', 'tailscale status',
+            'tailscale serve --bg --https=8443 http://127.0.0.1:8790',
             f'python {self.code}/src/wachhund.py status'])
         self.tools(systemctl='exit 1', tailscale='exit 1')
         self.assertIn(f'By hand: {self.code}/bin/wachhund run', self.run_it('service'))
