@@ -2,6 +2,7 @@
 
   .venv/bin/python -m unittest tests.test_hours        (about a minute; no camera, nothing leaves the laptop)
 """
+import contextlib
 import os
 import queue
 import shutil
@@ -442,8 +443,9 @@ class Trouble(unittest.TestCase):
         self.world.shutdown()
         self.world.server_close()
         for p in self.home.rglob('*'):
-            p.chmod(0o700)
-        shutil.rmtree(self.home)
+            with contextlib.suppress(FileNotFoundError):        # a thread may still be at work in there
+                p.chmod(0o700)
+        shutil.rmtree(self.home, ignore_errors=True)
         shutil.rmtree(self.ram)
 
     def bot(self, send=True):
@@ -605,6 +607,8 @@ class Trouble(unittest.TestCase):
         signed.clear()
         time.sleep(0.4)
         self.assertEqual(sum('new sign-in' in t for t in told), 1, told)
+        b._pause = lambda seconds: time.sleep(9e6)      # its thread rests now, so that the folder can go
+        time.sleep(0.2)
 
 
 if __name__ == '__main__':
