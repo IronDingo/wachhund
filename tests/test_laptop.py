@@ -4,6 +4,7 @@
 """
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -259,6 +260,16 @@ class Speaker(stage.Case):
         self.wait(lambda: self.told)
         self.assertIn('nothing was said', self.told[0])
         self.assertEqual((self.used('pw-play'), (self.dir / 'warning.wav').exists()), ([], False))
+
+
+class Detector(stage.Case):
+
+    def test_reports_to_nobody(self):
+        """Left alone, its library sends its maker a report about this laptop, and keeps a number for it at home."""
+        env = {k: v for k, v in os.environ.items() if k != 'ORT_DISABLE_TELEMETRY'}
+        subprocess.run([sys.executable, '-c', 'from detect import Detector; Detector()'], check=True, env=env,
+                       cwd=stage.CODE / 'src')
+        self.assertEqual(list(self.laptop.home.rglob('*')), [])
 
 
 class Extras(stage.Case):

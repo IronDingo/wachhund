@@ -73,7 +73,8 @@ class Laptop:
         self.lock()
         self.start_logind()
         self.env = {**os.environ, 'STAGE': str(folder), 'HOME': str(self.home),
-                    'XDG_CONFIG_HOME': str(self.home / '.config'), 'XDG_RUNTIME_DIR': str(folder / 'run'),
+                    'XDG_CONFIG_HOME': str(self.home / '.config'), 'XDG_CACHE_HOME': str(self.home / '.cache'),
+                    'XDG_RUNTIME_DIR': str(folder / 'run'),
                     'WACHHUND_SYSTEMD': str(folder / 'systemd')}
 
     def lock(self, closed=True):

@@ -1,10 +1,15 @@
 """Finds people, dogs and cats in a picture (D-FINE small, COCO classes, on the CPU)."""
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
-import onnxruntime as ort
+
+# Before the import: otherwise it reports to Microsoft (this laptop's model, the path of this program), and with a dead
+# connection that also keeps the program from ending. Its Privacy.md names this switch.
+os.environ['ORT_DISABLE_TELEMETRY'] = '1'
+import onnxruntime as ort           # noqa: E402
 
 MODEL = Path(__file__).resolve().parents[1] / 'models/dfine_s.onnx'
 CLASSES = {0: 'person', 15: 'cat', 16: 'dog'}
