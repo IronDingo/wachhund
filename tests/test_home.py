@@ -288,14 +288,53 @@ class Coming(Case):
         h.run(3)
         self.assertEqual((h.w.mode, len(self.loud(h))), ('off', 1), h.texts())
 
-    def test_he_was_out_before_it_was_armed(self):
-        """He switched it off from afar and came home. Then he armed it by hand and went out without the phone. That it
-        came home a few minutes ago says nothing about now."""
-        h = self.away()
-        h.order('disarm')
-        h.run(60)
+    def test_a_short_trip(self):
+        """He comes back in the very minute in which it has armed itself."""
+        h = self.house()
+        h.run(70)
+        h.phone = 'out'
+        self.until(h, lambda: h.w.mode == 'armed', 500)
         h.phone = 'here'
-        h.run(310)
+        h.run(8)
+        self.assertFalse(self.comes_in(h))
+        h.run(3)
+        self.assertEqual((h.w.mode, len(self.loud(h))), ('off', 1), h.texts())
+
+    def test_he_had_been_out_before(self):
+        """He came home while it was switched off, armed it by hand again, and went out without the phone. That it's at
+        home now is no homecoming."""
+        for case in ('switched off from afar', 'left unlocked'):
+            with self.subTest(case):
+                h = self.away()
+                h.order('disarm')
+                if case == 'left unlocked':
+                    h.phone = 'here'
+                    h.run(310, camera=False)
+                    h.order('arm', 'now')
+                    h.run(10)
+                    h.order('disarm')                               # he has forgotten something, and leaves again
+                    h.phone, h.lock = 'out', ('Hyprland a', False)
+                    h.run(500, camera=False)
+                    h.phone, h.lock = 'here', ('Hyprland a', True)
+                    h.run(310, camera=False)
+                h.phone = 'here'
+                h.run(20)
+                h.order('arm', 'now')                               # in the first case it hasn't looked since
+                h.run(310 if case == 'switched off from afar' else 1, camera=False)
+                h.run(8)
+                h.chat.said.clear()
+                self.assertFalse(self.comes_in(h))
+                h.run(30)
+                self.assertEqual((h.w.mode, ['Person' in text for text in self.loud(h)]), ('armed', [True]), h.texts())
+
+    def test_he_came_home_before_it_was_armed(self):
+        """He came home and it knew him. A minute later he armed it by hand and went out again, without the phone."""
+        h = self.away()
+        self.comes_in(h)
+        h.phone = 'here'
+        h.run(60)
+        self.assertEqual(h.w.mode, 'off')
+        h.person = None
         h.order('arm', 'now')
         h.run(8)
         h.chat.said.clear()
@@ -410,6 +449,31 @@ class Coming(Case):
         third.chat.said.clear()
         self.assertTrue(self.comes_in(third))
         self.assertEqual(third.w.mode, 'armed')
+
+    def test_it_is_restarted_while_he_is_out(self):
+        """It still knows whether he took the phone with him this time, or forgot it, and later it fell asleep."""
+        for case, stays, mode in (('took it', 60, 'off'), ('forgot it', 700, 'armed'), ('just armed', 0, 'armed')):
+            with self.subTest(case):
+                h = self.away()                                     # the last time he took it
+                h.phone = 'here'
+                h.order('disarm')
+                h.run(310)
+                h.order('arm', 'now' if stays else '')
+                h.run(stays or 5, camera=False)
+                h.phone = 'out'
+                h.run(500 if stays else 1, camera=False)
+                again = House(home=h.home)
+                self.addCleanup(again.close)
+                again.phone = 'out'
+                again.w.outage.ready = lambda: True
+                again.w.restore()
+                again.run(400, camera=False)
+                again.run(8)
+                again.chat.said.clear()
+                self.assertFalse(self.comes_in(again))
+                again.phone = 'here'
+                again.run(30)
+                self.assertEqual((again.w.mode, len(self.loud(again))), (mode, 1), again.texts())
 
     def test_at_night(self):
         """Somebody moves in the dark and switches the lamp on: that waits as well."""

@@ -131,12 +131,12 @@ class Him:
         self.lost = False                               # he knows that it doesn't answer any more
         self.place = ''                                 # 'here' or 'out', as soon as that is sure
         self.out_at = None                              # the first answer from elsewhere since the last from here
-        self.taken = False                              # it left when he left
-        self.back_at = None                             # when it came home, after he had taken it with him
+        self.leave_by = 0.0                             # what leaves by then has left with him
+        self.taken = False                              # the phone did
+        self.back_at = None                             # and then it came home
         self.free = False                               # it has been at home since I was switched off: I may arm myself
         self.told = False                               # he knows that I can't arm myself this time
         self.alone = False                              # I armed myself: whatever I say about it, it doesn't ring
-        self.armed_at = 0.0
         self.ring = None                                # the ring that waits for a sign of him
         self.rang = False                               # no sign came: until I am switched off, nothing waits any more
 
@@ -197,16 +197,17 @@ class Him:
             self.place, self.out_at, self.free, self.told = 'here', None, True, False
             if self.back_at is not None and now - self.back_at >= BACK:
                 self.back_at = None
-                if self.app.mode == 'armed':
-                    self.app.tell('📱 Your phone has been at home for ten minutes, but I haven’t seen you. I stay '
-                                  'armed.', buttons=[[('🔓 Disarm', 'disarm')]])
+                self.app.tell('📱 Your phone has been at home for ten minutes, but I haven’t seen you. I stay armed.',
+                              buttons=[[('🔓 Disarm', 'disarm')]])
             return
         self.out_at = now if self.out_at is None else self.out_at
         if now - self.out_at >= GONE:
             self.place, self.back_at = 'out', None
-            self.taken |= self.out_at < self.armed_at + TAKEN
             if self.app.mode == 'off':
                 self.leave(now)
+            if self.app.mode == 'armed' and not self.taken and self.out_at < self.leave_by:
+                self.taken = True
+                self.app.save()
 
     def leave(self, now):
         """He has gone. If the laptop is locked, nobody is at it, and I arm myself."""
@@ -225,8 +226,7 @@ class Him:
 
     def came_home(self, now):
         """Did he take it with him, and is it back, for less than ten minutes?"""
-        return (self.place == 'here' and self.back_at is not None and self.back_at >= self.armed_at
-                and now - self.back_at < BACK)
+        return self.place == 'here' and self.back_at is not None and now - self.back_at < BACK
 
     # --- a ring that waits ------------------------------------------------------------------------------------------
 
@@ -262,11 +262,14 @@ class Him:
     def armed(self):
         """A phone that is left behind may lose the Wi-Fi in its sleep, and my own photo may wake it when somebody comes
         in. That must not look like coming home. So what counts is that it left when he did."""
-        self.armed_at, self.taken = time.monotonic(), self.place == 'out'
+        self.leave_by = time.monotonic() + TAKEN
+        self.taken = self.alone                         # I armed myself because it had left
 
     def off(self):
-        """Switched off. He may have a reason: until the phone has been at home again, I don't arm myself."""
-        self.ring, self.rang, self.free, self.told, self.alone = None, False, False, True, False
+        """Switched off: this absence is over. And he may have a reason: until the phone has been at home again, I don't
+        arm myself."""
+        self.ring, self.rang, self.taken, self.back_at = None, False, False, None
+        self.free, self.told, self.alone = False, True, False
 
     def unlocked(self):
         """He is at the laptop, whatever his phone says."""
@@ -274,12 +277,13 @@ class Him:
 
     def state(self):
         """What has to outlive a restart."""
-        return {'waits': self.ring.words if self.ring else '', 'rang': self.rang}
+        return {'waits': self.ring.words if self.ring else '', 'rang': self.rang, 'taken': self.taken}
 
     def restore(self, old):
         """I was restarted. If I am armed again, what waited then is due now."""
         if self.app.mode == 'armed':
-            self.rang = bool(old.get('rang'))
+            self.rang, self.taken = bool(old.get('rang')), bool(old.get('taken'))
+            self.leave_by = 0.0                         # he left long ago
             self.ring = Ring(0.0, old['waits'], {}) if old.get('waits') else None
             self.app.save()
 
