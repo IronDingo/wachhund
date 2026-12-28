@@ -77,7 +77,7 @@ class Leaving(Case):
         another network, for example in a café; /auto was never set up."""
         def silent(h):
             h.phone = ''
-            h.run(3 * 3600)
+            h.run(3 * 3600, camera=False)
 
         def now_and_then(h):
             for _ in range(20):
@@ -88,11 +88,11 @@ class Leaving(Case):
 
         def in_a_cafe(h):
             h.phone, h.router = 'out', 'another one'
-            h.run(3 * 3600)
+            h.run(3 * 3600, camera=False)
 
         def never_set_up(h):
             h.w.him.phone, h.phone = None, 'out'
-            h.run(3 * 3600)
+            h.run(3 * 3600, camera=False)
         for what in (silent, now_and_then, in_a_cafe, never_set_up):
             with self.subTest(what.__name__):
                 h = self.house()
@@ -108,12 +108,12 @@ class Leaving(Case):
         h.phone = 'out'
         h.run(600)
         self.assertEqual((h.w.mode, h.chat.said), ('off', []))
-        h.run(3600)
+        h.run(3600, camera=False)
         (_, text, loud, _), = h.chat.said
         self.assertIn('the laptop isn’t locked. So I don’t arm myself.', text)
         self.assertFalse(loud)
         h.lock = ('Hyprland a', True)                               # it said that it doesn't, so it doesn't
-        h.run(3600)
+        h.run(3600, camera=False)
         self.assertEqual((h.w.mode, len(h.chat.said)), ('off', 1))
         h.order('arm', 'now')                                          # the button under that message
         h.run(5)
@@ -131,7 +131,7 @@ class Leaving(Case):
         """A friend is in the flat. It stays off until the phone has been at home again."""
         h = self.away()
         h.order('disarm')
-        h.run(6 * 3600)
+        h.run(6 * 3600, camera=False)
         self.assertEqual((h.w.mode, len(h.chat.said)), ('off', 1))
         h.phone = 'here'
         h.run(400)
@@ -147,13 +147,13 @@ class Leaving(Case):
         h.run(4)
         self.assertEqual(h.w.mode, 'off')
         h.lock = ('Hyprland a', True)
-        h.run(6 * 3600)
+        h.run(6 * 3600, camera=False)
         self.assertEqual((h.w.mode, [loud for _, loud in h.heard('perhaps its Wi-Fi is off')]), ('off', [False]))
 
     def test_a_start_while_he_is_out(self):
         """It doesn't know whether he wanted it off, so it asks."""
         h = self.house(phone='out')
-        h.run(3 * 3600)
+        h.run(3 * 3600, camera=False)
         self.assertEqual((h.w.mode, [loud for _, loud in h.heard('I had not seen it at home')]), ('off', [False]))
 
     def test_a_phone_that_never_answers_again(self):
@@ -161,9 +161,9 @@ class Leaving(Case):
         h = self.house()
         h.run(70)
         h.phone = ''
-        h.run(11 * 3600)
+        h.run(11 * 3600, camera=False)
         self.assertEqual(h.chat.said, [])
-        h.run(40 * 3600)
+        h.run(40 * 3600, camera=False)
         self.assertEqual([loud for _, loud in h.heard('Is Tailscale on there?')], [False])
         self.assertIn('has not answered since', h.w.status())
 

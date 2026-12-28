@@ -11,7 +11,9 @@
   the laptop only and answers only what comes through your own Tailscale network as you.
 - **Somebody tricks it into switching off.** Unlocking disarms only if the very lock screen that was seen closed is
   opened. After a crash of the desktop, a restart of the login service, or a restart of a laptop whose disk is not
-  encrypted, it stays armed.
+  encrypted, it stays armed. After `/auto`, your phone does it as well, but only if it was out while the laptop was
+  armed, has been back in the same network for less than ten minutes, and nothing has rung since. It has to answer with
+  its Tailscale key, so a copy of its name or its Wi-Fi address is of no use, and neither is a phone that stayed at home.
 
 ## What it doesn't protect against
 
@@ -19,6 +21,14 @@
   movement but recognises nobody, and in a nearly black room it notices nothing.
 - Whoever knows the password of your laptop, or has your unlocked phone, can switch it off. So can anybody where the
   lock screen asks for no password.
+- After `/auto`, the phone in your pocket is a key: whoever steals it, unlocked or not, can come in without a ring. You
+  still get the photo, and the message that it has switched itself off rings. If you lose the phone, remove it from your
+  Tailscale network.
+- After `/auto`, a burglar has 30 seconds before it rings. If the laptop falls silent within them, ntfy.sh rings after a
+  minute. If you don't want that, set `wait_seconds = 0`: then it still arms itself, but the phone switches nothing off.
+- `/auto` knows that the phone is in your network, not that it is in your flat. If you come back but stay at a
+  neighbour's, whoever walks in within ten minutes is taken for you. And somebody who is already in your network and
+  knows how could pass the laptop's questions on to your phone far away, so that it seems to be back.
 - If a disk is encrypted but opens by itself (with the laptop's TPM chip) and Wachhund doesn't notice that, a restart
   switches it off. Set `unlock_disarms = false` in `config.toml` if yours does.
 - Telegram's servers can read what the bot sends. ntfy.sh learns that an alarm is due, but not whose or where.

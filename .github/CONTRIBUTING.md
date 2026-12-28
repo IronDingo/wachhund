@@ -20,6 +20,7 @@ that, so every test file imports it first.
 |---|---|
 | `test_guard.py` | the real program against staged break-ins, crashes, a full disk, a lost connection |
 | `test_hours.py` | hours of guarding with a turned clock; the outbox, the outage alarm and the backup in trouble |
+| `test_home.py` | coming and going: when it arms itself, whom it knows, and that nobody else can use that |
 | `test_laptop.py` | lock screens, power, sound: what it does where something is missing |
 | `test_first_start.py` | `setup.sh` and `wachhund setup`, from a fresh clone to the first alarm |
 
