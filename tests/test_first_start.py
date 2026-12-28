@@ -5,7 +5,6 @@
 import json
 import os
 import pty
-import pwd
 import re
 import select
 import shutil
@@ -280,8 +279,9 @@ class Script(stage.Case):
 
     def tools(self, **programs):
         self.has(**{'uv': '', 'curl': 'exit 1', 'sudo': 'exit 1', 'systemctl': '[ "$2" != is-active ]', 'loginctl': '',
+                    'id': 'case "$1" in -u) echo 1000 ;; -un) echo ada ;; -Gn) echo ada video ;; esac',
                     'tailscale': '', 'ffmpeg': 'echo " V....D libx264  H.264"', **programs})
-        for name in {'sh', 'cat', 'chmod', 'dirname', 'echo', 'grep', 'id', 'ln', 'mkdir', 'mv', 'readlink', 'rm',
+        for name in {'sh', 'cat', 'chmod', 'dirname', 'echo', 'grep', 'ln', 'mkdir', 'mv', 'readlink', 'rm',
                      'sed', 'sha256sum', 'uname'} - set(programs):
             (Path(os.environ['PATH']) / name).symlink_to(shutil.which(name, path='/usr/bin:/bin'))
 
@@ -296,6 +296,10 @@ class Script(stage.Case):
         self.assertEqual(r.returncode, code, r)
         self.assertEqual(self.laptop.calls('sudo'), [])
         return r.stdout + r.stderr
+
+    def did(self):
+        """The programs it called, without those that only answer a question."""
+        return [c for c in self.laptop.calls() if not re.match('id |ffmpeg |systemctl --user (show-env|is-active)', c)]
 
     def test_what_is_missing(self):
         """The exact commands for each system; nothing is done before everything is there."""
@@ -322,7 +326,7 @@ class Script(stage.Case):
         self.without('uv')
         said = self.run_it('files', system='ID=ubuntu\nID_LIKE=debian', code=1)
         self.assertIn('sudo apt install pipx\n  pipx install uv\n', said)
-        self.assertEqual(self.laptop.calls('uv') + self.laptop.calls('systemctl'), [])
+        self.assertEqual(self.did(), [])
         self.assertFalse((self.code / 'state').exists() or self.link.is_symlink())
 
     def test_with_a_token(self):
@@ -332,23 +336,23 @@ class Script(stage.Case):
         file.write_text('TELEGRAM_TOKEN=1:a\nTELEGRAM_CHAT=5\n')
         self.tools()
         for _ in range(2):
-            self.run_it()
+            self.assertNotIn('usermod', self.run_it())
             self.assertEqual(self.link.readlink(), self.code / 'bin/wachhund')
             self.assertEqual((self.code / 'state').stat().st_mode & 0o777, 0o700)
-        calls = [c for c in self.laptop.calls() if 'show-environment' not in c and 'is-active' not in c]
-        self.assertEqual(calls, 2 * [
-            'ffmpeg -hide_banner -encoders', 'uv sync --frozen',
+        self.assertEqual(self.did(), 2 * [
+            'uv sync --frozen',
             f'systemctl --user enable --force --now {self.code}/wachhund.service',
-            f'loginctl enable-linger {pwd.getpwuid(os.getuid()).pw_name}', 'tailscale status',
-            'tailscale serve --bg --https=8443 http://127.0.0.1:8790',
+            'loginctl enable-linger ada', 'tailscale status', 'tailscale serve --bg --https=8443 http://127.0.0.1:8790',
             f'python {self.code}/src/wachhund.py status'])
+        self.tools(id='[ "$1" = -u ] && echo 1000 || echo ada')         # not in the camera's group
+        self.assertIn('sudo usermod -aG video ada,', self.run_it('service'))
         self.tools(systemctl='exit 1', tailscale='exit 1')
         self.assertIn(f'By hand: {self.code}/bin/wachhund run', self.run_it('service'))
 
     def test_without_a_token(self):
         self.tools()
         self.run_it()
-        self.assertEqual(self.laptop.calls()[1:], ['uv sync --frozen', f'python {self.code}/src/wachhund.py setup'])
+        self.assertEqual(self.did(), ['uv sync --frozen', f'python {self.code}/src/wachhund.py setup'])
 
     def test_another_one(self):
         """Two installations would share a command and a service: the one that is there stays, a dead link doesn't."""
@@ -359,7 +363,7 @@ class Script(stage.Case):
         self.link.parent.mkdir(parents=True)
         self.link.symlink_to(other)
         self.assertIn(f'Another Wachhund is set up on this laptop: {self.dir}/other\n', self.run_it('service', code=1))
-        self.assertEqual((self.link.readlink(), self.laptop.calls()), (other, []))
+        self.assertEqual((self.link.readlink(), self.did()), (other, []))
         other.unlink()                                  # its folder was moved or deleted
         self.run_it('service')
         self.assertEqual(self.link.readlink(), self.code / 'bin/wachhund')

@@ -94,6 +94,11 @@ service() {     # one that runs already is left alone: it may be on guard
     systemctl --user enable --force --now "$PWD/wachhund.service"
     # without this it would end with the desktop, also when that crashes
     loginctl enable-linger "$(id -un)" || echo 'It stops when you log out.'
+    case " $(id -Gn) " in               # the camera belongs to whoever sits at the screen, and to this group
+    *' video '*) ;;
+    *)  echo 'While nobody is logged in (after a restart, or a crash of the desktop) it may not open the camera.'
+        echo "To allow it: sudo usermod -aG video $(id -un), then restart the laptop." ;;
+    esac
     if have tailscale && tailscale status > /dev/null 2>&1; then
         port=$(sed -n 's/^port *= *\([0-9]*\).*/\1/p' config.toml)
         tailscale serve --bg --https=8443 "http://127.0.0.1:$port" || echo 'No live page yet; the rest works.'

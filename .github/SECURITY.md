@@ -24,6 +24,8 @@
 - Telegram's servers can read what the bot sends. ntfy.sh learns that an alarm is due, but not whose or where.
 - Whoever reads the token in `~/.config/wachhund/telegram.env` can write as your bot and take its orders away. Only
   your own account can read that file; programs that run as you can, too.
+- While nobody is logged in (after a restart, or a crash of the desktop) it can open the camera only if your user is in
+  the group `video`. `setup.sh` tells you if not.
 - The recordings lie on the laptop as ordinary files. Encrypt its disk.
 
 ## Reporting a weakness
