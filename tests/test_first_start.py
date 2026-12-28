@@ -278,7 +278,8 @@ class Script(stage.Case):
         self.link = self.laptop.home / '.local/bin/wachhund'
 
     def tools(self, **programs):
-        self.has(**{'uv': '', 'curl': 'exit 1', 'sudo': 'exit 1', 'systemctl': '[ "$2" != is-active ]', 'loginctl': '',
+        self.has(**{'uv': '[ "$UV_PYTHON_DOWNLOADS" = automatic ]', 'curl': 'exit 1', 'sudo': 'exit 1',
+                    'systemctl': '[ "$2" != is-active ]', 'loginctl': '',
                     'id': 'case "$1" in -u) echo 1000 ;; -un) echo ada ;; -Gn) echo ada video ;; esac',
                     'tailscale': '', 'ffmpeg': 'echo " V....D libx264  H.264"', **programs})
         for name in {'sh', 'cat', 'chmod', 'dirname', 'echo', 'grep', 'ln', 'mkdir', 'mv', 'readlink', 'rm',
@@ -377,6 +378,14 @@ class Script(stage.Case):
         self.assertIn('bin/proton-drive is not what it should be', self.run_it('proton', code=1))
         self.assertIn('https://proton.me/download/', self.laptop.calls('curl')[1])
         self.assertFalse((self.code / 'bin/proton-drive').exists())
+        self.tools(curl='echo "curl: (6) Could not resolve host" >&2; exit 6')       # no connection
+        said = self.run_it('files', code=1)
+        self.assertIn('Could not resolve host\nmodels/dfine_s.onnx could not be fetched; the reason is above. If this '
+                      'laptop is offline, connect it and run this again.\n', said)
+        (self.code / 'models').rmdir()
+        (self.code / 'models').symlink_to(stage.CODE / 'models')
+        self.tools(uv='exit 2')
+        self.assertIn('If this laptop is offline', self.run_it('files', code=1))
         self.tools(uname='echo aarch64')
         self.assertIn('64-bit Intel and AMD', self.run_it('proton', code=1))
 

@@ -48,9 +48,14 @@ others() {
 fetch() {       # address, file, SHA-256: a download that isn't exactly this file is thrown away
     echo "$3  $2" | sha256sum --check --status 2> /dev/null && return
     mkdir -p "$(dirname "$2")"
-    curl -fL --retry 3 -o "$2.part" "$1"
+    curl -#fL --connect-timeout 10 --speed-limit 1000 --speed-time 30 --retry 3 -o "$2.part" "$1" || offline "$2"
     echo "$3  $2.part" | sha256sum --check --quiet || { rm "$2.part"; echo "$2 is not what it should be" >&2; exit 1; }
     mv "$2.part" "$2"
+}
+
+offline() {     # what could not be fetched
+    echo "$1 could not be fetched; the reason is above. If this laptop is offline, connect it and run this again." >&2
+    exit 1
 }
 
 files() {
@@ -58,7 +63,8 @@ files() {
           models/dfine_s.onnx cd8a49a945feda6d28c6304ae8ae85c2759ba1d78a5a83a22c5ce8db82ef7238
     [ ! -e bin/proton-drive ] || proton
     chmod 755 bin/wachhund
-    uv sync --frozen
+    # Fedora's uv would not fetch the right Python by itself
+    UV_PYTHON_DOWNLOADS=automatic uv sync --frozen || offline 'What the program needs from Python'
 }
 
 proton() {
