@@ -365,6 +365,15 @@ class Rehearsal(unittest.TestCase):
             g.world.wait(lambda m: '🟢 Armed' in text(m) and m[3], 40, 'the photo, once Telegram is back')
             self.assertNotIn('Telegram: no connection', g.ask('status'))
 
+    def test_arming_right_after_a_start(self):
+        """Telegram answers the first question at once, not after the long wait for messages: until then the program would
+        say that nobody hears an alarm, and that right after the set-up."""
+        with Guard('quiet') as g:
+            time.sleep(1)
+            self.assertIn('A photo follows', g.ask('arm', 'now'))
+            g.world.wait(lambda m: '🟢 Armed' in text(m) and m[3], 15, 'the photo')
+            self.assertEqual(g.laptop.calls('notify-send'), [])
+
     def test_unlocking(self):
         """Arming locks the desktop. A login service that forgot the lock switches nothing off, his password does."""
         with Guard('quiet', lock='true') as g:

@@ -247,8 +247,10 @@ class Bot:
         seen = -1e9                                     # when the last answer came
         while True:
             try:
+                # after a start or an outage the first answer comes at once: until then it counts as cut off
+                wait = 0 if self.lost_at or self.reached < 0 else 50
                 r = http.get(f'{self.base}/getUpdates', timeout=(10, 65), params={
-                    'timeout': 50, 'offset': offset, 'allowed_updates': '["message","callback_query"]'})
+                    'timeout': wait, 'offset': offset, 'allowed_updates': '["message","callback_query"]'})
                 answer = r.json()
             except (requests.RequestException, ValueError) as e:
                 self._lost(e)
