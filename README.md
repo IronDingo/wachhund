@@ -193,7 +193,7 @@ An alarm that fails silently is worse than none, so most of the work went into t
   all of them were taken back within 5 seconds, and none came later.
 - **Not yet:** that ring on a real phone (`/phone` ends with a test on yours), and `/auto` in daily life.
 
-You can run all of it yourself, without a camera and without sending anything (about a quarter of an hour):
+You can run all of it yourself, without a camera and without sending anything (a bit over twenty minutes):
 `.venv/bin/python -m unittest discover -s tests`
 
 ## How it works

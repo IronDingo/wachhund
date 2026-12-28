@@ -1,7 +1,7 @@
 """Coming and going: when it arms itself, whom it knows, and that nobody else can use it. With a turned clock, and with
 stand-ins for Tailscale, the phone and the network.
 
-  .venv/bin/python -m unittest tests.test_home        (two minutes; no camera, nothing leaves the laptop)
+  .venv/bin/python -m unittest tests.test_home        (four minutes; no camera, nothing leaves the laptop)
 """
 import json
 import sys

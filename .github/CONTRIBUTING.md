@@ -7,7 +7,7 @@ said. Please leave out your token, your ntfy topic and pictures of your home.
 
 ```sh
 sh setup.sh files                                       # the model and the Python packages
-.venv/bin/python -m unittest discover -s tests          # everything: about a quarter of an hour
+.venv/bin/python -m unittest discover -s tests          # everything: a bit over twenty minutes
 .venv/bin/python -m unittest tests.test_laptop tests.test_first_start       # the quick ones: half a minute
 uvx ruff@0.17.8 check
 ```
