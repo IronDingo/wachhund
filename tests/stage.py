@@ -36,6 +36,7 @@ W, H, FPS = 1280, 720, 10
 # --- the laptop -----------------------------------------------------------------------------------------------------
 
 ME, HOST = 'him@example.com', 'laptop.example.ts.net'
+PHONE = '100.64.0.7'
 
 PROGRAMS = {
     # logind, and a desktop that obeys and tells it (or not, if there is a file "silent")
@@ -44,8 +45,26 @@ PROGRAMS = {
         printf 'Id=2\nActive=%s\nLockedHint=%s\n' "$(cat "$STAGE/active")" "$(cat "$STAGE/locked")" ;;
     lock-session) [ -e "$STAGE/silent" ] || echo yes > "$STAGE/locked" ;;
 esac''',
-    'tailscale': f'''[ "$1" != status ] || echo '{json.dumps({
-        "User": {"7": {"LoginName": ME}}, "Self": {"UserID": 7, "DNSName": f"{HOST}."}})}\'''',
+    # his phone answers by the way that stands in the file "phone", or not at all
+    'tailscale': f'''case "$1" in
+    status) echo '{json.dumps({
+        "User": {"7": {"LoginName": ME}}, "Self": {"UserID": 7, "DNSName": f"{HOST}."},
+        "Peer": {"key": {"UserID": 7, "DNSName": "phone.example.ts.net.", "OS": "iOS", "Online": True,
+                         "TailscaleIPs": [PHONE, "fd7a:115c:a1e0::7"]}}})}' ;;
+    ping) [ ! -s "$STAGE/phone" ] || echo "pong from phone ({PHONE}) via $(cat "$STAGE/phone") in 22ms" ;;
+esac''',
+    'ip': r'''case "$*" in
+    "-j route get 192.168.1.23" | "-j route get 2001:db8::5") echo '[{"dst":"x","dev":"wlan0","flags":[]}]' ;;
+    "-j route get 10.9.9.9") echo '[{"dst":"x","dev":"wg0","flags":[]}]' ;;
+    "-j route get 10.8.8.8") echo '[{"dst":"x","dev":"wwan0","flags":[]}]' ;;
+    "-j route get 172.17.0.5") echo '[{"dst":"x","dev":"docker0","flags":[]}]' ;;
+    "-j route get 203.0.113.9") echo '[{"dst":"x","via":{"family":"inet6","host":"fe80::1"},"dev":"wlan0"}]' ;;
+    "-j route get "*) echo '[{"dst":"x","gateway":"192.168.1.1","dev":"wlan0","flags":[]}]' ;;
+    "-j route show default") echo '[{"dst":"default","dev":"wg0"},
+                                    {"dst":"default","gateway":"192.168.1.1","dev":"wlan0"}]' ;;
+    "-j neigh show 192.168.1.1 dev wlan0") echo '[{"dst":"192.168.1.1","lladdr":"02:00:00:00:00:01"}]' ;;
+    *) exit 2 ;;
+esac''',
     'espeak-ng': 'while [ "$1" != -w ]; do shift; done; cat > "$2"',        # the "sound" is the text
     'systemd-run': 'exit 1', 'sudo': 'exit 1',
     'notify-send': '', 'systemctl': '', 'pactl': '', 'pw-play': '', 'paplay': '', 'aplay': '',
@@ -69,13 +88,16 @@ class Laptop:
         self.link = folder / 'systemd/units/invocation:systemd-logind.service'
         for d in (self.home, self.link.parent, folder / 'run'):
             d.mkdir(parents=True, mode=0o700)
+        for card, kind, real in (('wlan0', 1, 1), ('wwan0', 65534, 1), ('wg0', 65534, 0), ('docker0', 1, 0)):
+            (folder / 'net' / card / 'device' if real else folder / 'net' / card).mkdir(parents=True)
+            (folder / 'net' / card / 'type').write_text(f'{kind}\n')
         (folder / 'active').write_text('yes')
         self.lock()
         self.start_logind()
         self.env = {**os.environ, 'STAGE': str(folder), 'HOME': str(self.home),
                     'XDG_CONFIG_HOME': str(self.home / '.config'), 'XDG_CACHE_HOME': str(self.home / '.cache'),
                     'XDG_RUNTIME_DIR': str(folder / 'run'),
-                    'WACHHUND_SYSTEMD': str(folder / 'systemd')}
+                    'WACHHUND_SYSTEMD': str(folder / 'systemd'), 'WACHHUND_NET': str(folder / 'net')}
 
     def lock(self, closed=True):
         (self.folder / 'locked').write_text('yes' if closed else 'no')

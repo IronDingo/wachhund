@@ -5,7 +5,6 @@ stand-ins for Tailscale, the phone and the network.
 """
 import json
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -20,7 +19,7 @@ from bot import Order               # noqa: E402
 from clockwork import House         # noqa: E402
 
 PERSON = (0.4, 0.2, 0.6, 0.95)
-ADDRESS = '100.64.0.7'
+ADDRESS = stage.PHONE
 PHONE = {'name': 'phone', 'addresses': [ADDRESS, 'fd7a:115c:a1e0::7'], 'router': 'his router'}
 
 
@@ -488,42 +487,21 @@ class Guide(Case):
             self.assertIsNone(home.Him(h.w, h.home / 'state/phone.json').phone)
 
 
-WAY = '''case "$*" in
-"-j route get 192.168.1.23" | "-j route get 2001:db8::5") echo '[{"dst":"x","dev":"wlan0","prefsrc":"y","flags":[]}]' ;;
-"-j route get 10.9.9.9") echo '[{"dst":"x","dev":"wg0","flags":[]}]' ;;
-"-j route get 10.8.8.8") echo '[{"dst":"x","dev":"wwan0","flags":[]}]' ;;
-"-j route get 172.17.0.5") echo '[{"dst":"x","dev":"docker0","flags":[]}]' ;;
-"-j route get 203.0.113.9") echo '[{"dst":"x","via":{"family":"inet6","host":"fe80::1"},"dev":"wlan0","flags":[]}]' ;;
-"-j route get "*) echo '[{"dst":"x","gateway":"192.168.1.1","dev":"wlan0","flags":[]}]' ;;
-"-j route show default") echo '[{"dst":"default","dev":"wg0"},
-                                {"dst":"default","gateway":"192.168.1.1","dev":"wlan0"}]' ;;
-"-j neigh show 192.168.1.1 dev wlan0") echo '[{"dst":"192.168.1.1","lladdr":"02:00:00:00:00:01","state":["STALE"]}]' ;;
-*) exit 2 ;;
-esac'''
-
-
 class Signs(stage.Case):
     """What Tailscale and the kernel say, in the form in which the real ones say it."""
 
     def setUp(self):
         super().setUp()
-        cards = Path(tempfile.mkdtemp(dir=self.dir))
-        for name, kind, real in (('wlan0', 1, True), ('wwan0', 65534, True), ('wg0', 65534, False),
-                                 ('docker0', 1, False)):
-            (cards / name).mkdir()
-            (cards / name / 'type').write_text(f'{kind}\n')
-            if real:
-                (cards / name / 'device').mkdir()
-        self.set(mock.patch.object(home, 'CARDS', cards))
+        self.set(mock.patch.object(home, 'CARDS', self.laptop.folder / 'net'))
 
     def phone(self, *answers):
-        """Its answers, one after the other: the way they came, or '' for none."""
+        """Where is it? It answers one after the other by these ways, or not at all ('')."""
         for k, way in enumerate(answers, 1):
             (self.dir / f'answer{k}').write_text(f'pong from phone ({ADDRESS}) via {way} in 22ms\n' if way else '')
-        self.has(ip=WAY, tailscale=f'''n=$(($(cat {self.dir}/n) + 1)); echo $n > {self.dir}/n
-[ -s {self.dir}/answer$n ] || {{ echo 'ping "{ADDRESS}" timed out'; echo 'no reply' >&2; exit 1; }}
-cat {self.dir}/answer$n'''.replace('cat', '/bin/cat'))
         (self.dir / 'n').write_text('0')
+        self.has(ip=stage.PROGRAMS['ip'], tailscale=f'''n=$(($(/bin/cat {self.dir}/n) + 1)); echo $n > {self.dir}/n
+[ -s {self.dir}/answer$n ] || {{ echo 'ping "{ADDRESS}" timed out'; echo 'no reply' >&2; exit 1; }}
+/bin/cat {self.dir}/answer$n''')
         return home.look(ADDRESS, len(answers))
 
     def test_where_it_answers_from(self):
@@ -546,7 +524,7 @@ cat {self.dir}/answer$n'''.replace('cat', '/bin/cat'))
         self.assertEqual(self.phone('192.168.1.23:41641 in 1ms, via DERP(fra)'), 'out')
 
     def test_router(self):
-        self.has(ip=WAY)
+        self.has(ip=stage.PROGRAMS['ip'])
         self.assertEqual(home.router(), '02:00:00:00:00:01')
         for script in ('exit 1', 'echo "[]"', '[ "$2" = neigh ] || echo \'[{"dst":"default","dev":"wg0"}]\'',
                        '[ "$2" = neigh ] || echo \'[{"dst":"default","dev":"wlan0"}]\''):

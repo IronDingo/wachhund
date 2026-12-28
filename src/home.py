@@ -9,6 +9,7 @@ leaves things as they are without it: armed, and it rings.
 """
 import ipaddress
 import json
+import os
 import re
 import threading
 import time
@@ -25,7 +26,7 @@ EVERY, RARELY = 60, 300     # seconds between two looks; RARELY spares its batte
 UNSURE = 900                # it has been out for so long, and I still can't arm myself: he should know
 SILENT = 12 * 3600          # no night is longer: Tailscale is off on the phone, or signed out
 MARGIN = 30                 # if the laptop dies while a ring waits, ntfy rings so long after that ring was due
-CARDS = Path('/sys/class/net')
+CARDS = Path(os.environ.get('WACHHUND_NET', '/sys/class/net'))      # the tests have some of their own
 
 EXPLAIN = """📱 I see your phone here: {name}. If you like, I arm myself from now on, and I know you by it.
 • It has been out for five minutes, and the laptop is locked: I arm myself and send you the photo, silently. The \
