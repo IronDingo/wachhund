@@ -27,6 +27,7 @@ import loud                         # noqa: E402
 import outage                       # noqa: E402
 import sound                        # noqa: E402
 import util                         # noqa: E402
+import wachhund                     # noqa: E402
 from bot import Order                       # noqa: E402
 from clockwork import ROOM, WALL, House     # noqa: E402
 
@@ -567,6 +568,36 @@ class OnSilent(unittest.TestCase):
             h.run(1)
             self.assertEqual(h.w.loud.on, on, order)
             self.assertIn(f"Rings on silent: {'yes' if on else 'no'}", h.w.status())
+
+    def test_barks_by_itself(self):
+        """Somebody stays, or comes back, and he doesn't react: a spoken warning, then the siren, once. Any reaction
+        calls it off, and so does a mute. By default the laptop leaves it at ringing."""
+        def walk(h, seconds):
+            for n in range(seconds):
+                h.person = (n % 4 / 5, 0.2, n % 4 / 5 + 0.2, 0.95)
+                h.run(1)
+            h.person = None
+        for case, noise in (('stays', ['warn', 'siren']), ('comes back', ['warn', 'siren']), ('off', []), ('muted', []),
+                            ('reacts', []), ('reacts late', ['warn'])):
+            with self.subTest(case), mock.patch.object(wachhund, 'HOWL', 5):
+                h, made = self.armed(), []
+                h.w.sound = mock.Mock(on=False, warn=lambda made=made: made.append('warn'),
+                                      siren=lambda made=made: made.append('siren'))
+                if case != 'off':
+                    h.w.cfg['alerts']['bark_after_seconds'] = 4
+                h.w.muted_until = h.clock.time() + 60 * (case == 'muted')
+                walk(h, 2)
+                if case == 'reacts':
+                    h.order('status')
+                if case == 'comes back':
+                    h.run(10)
+                self.assertEqual(made, [])
+                walk(h, 4)
+                self.assertEqual(made, noise[:1])
+                if case == 'reacts late':
+                    h.order('status')
+                walk(h, 5)
+                self.assertEqual(made, noise)
 
     def test_test_ring(self):
         """/ring sounds like a real alarm, on silent too, and ends with the button."""

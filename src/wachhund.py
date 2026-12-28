@@ -49,6 +49,7 @@ DETECT_EVERY = 0.3      # seconds between two looks for people while something m
 SURE = 0.85             # one look is enough above this score, otherwise it takes two
 FOLLOW_UPS = (4, 12)    # silent photos so many seconds after an alarm, in case the clip never makes it out
 STILL = 300             # whoever stays rings again every so many seconds
+HOWL = 20               # the laptop's own siren comes so many seconds after its warning
 NEW_VISIT = 60          # nobody seen for so long: the next one is a new alarm, even if something kept moving
 RESTLESS = 30           # movement without a person that goes on for so long gets its silent photo at once
 SAME_VIEW = 0.5         # below this likeness the camera looks at something else
@@ -157,6 +158,7 @@ class Wachhund:
         self.look_until = self.look_limit = 0.0         # someone looks although it is off
         self.wants = []                                 # photos asked for: (from when, give up at, reply)
         self.test = None                                # a test alarm: (when (monotonic), which one)
+        self.bark_at, self.warned = None, False         # when the laptop makes noise by itself (monotonic); has it?
         self.lock_at = None                             # when to lock the screen, if not at once (monotonic)
         self.extra = None                               # a clip asked for: (clip, until, reply)
         self.lock_seen = ''                             # the lock screen that was seen closed since it was armed
@@ -365,12 +367,28 @@ class Wachhund:
             stays, ev.due = ev.due >= STILL, next(ev.follow)
             self.tell(f"{'🚨 ' if stays else ''}Still there, {stamp(f.wall)}", photo=jpeg(draw(img, people)),
                       loud=stays)
+        if self.bark_at and f.t >= self.bark_at and time.time() >= self.muted_until:
+            self.bark(f.t)
+
+    def bark(self, now):
+        """They are still there, and he hasn't reacted: the laptop warns them, and a little later it howls."""
+        quiet = [[('🤫 Quiet', 'quiet')]]
+        if self.warned:
+            self.bark_at = None
+            self.sound.siren()
+            return self.tell('🔔 The siren is on for 30 seconds.', buttons=quiet)
+        self.bark_at, self.warned = now + HOWL, True
+        self.sound.warn()
+        self.tell(f'🗣 You don’t react, so the laptop warns them now. In {HOWL} seconds its siren goes off.',
+                  buttons=quiet)
 
     def alarm(self, ev, kind, f, img, gap):
         """The message that rings: at most once in `gap` seconds for each kind, otherwise it comes silently."""
         ev.kind = 'person' if ev.kind == 'person' else kind
         ev.alarmed, ev.alarm_at, ev.follow = True, f.t, itertools.chain(FOLLOW_UPS, itertools.count(STILL, STILL))
         ev.due = next(ev.follow)
+        if kind == 'person' and self.bark_at is None and (after := self.cfg['alerts'].get('bark_after_seconds')):
+            self.bark_at, self.warned = f.t + after, False
         picture = jpeg(img)
         self.tell(f'{WORDS[kind]}, {stamp(f.wall)}', photo=picture, loud=self.may_ring(kind, gap), buttons=[
             [*self.live(), ('🔓 Disarm', 'disarm')],
@@ -841,8 +859,9 @@ class Wachhund:
             self.missed.append((text.split('\n')[0], loud, loud and not note, more.get('photo') if loud else None))
 
     def reacted(self):
-        """He knows of it: his phone may be quiet."""
+        """He knows of it: his phone may be quiet, and the laptop leaves the rest to him."""
         self.loud.stop()
+        self.bark_at = None
 
     def may_ring(self, kind, gap):
         now = time.monotonic()
