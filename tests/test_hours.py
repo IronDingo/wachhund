@@ -1,4 +1,4 @@
-"""What happens over hours, with a turned clock; and the outbox, the outage alarm and the backup when things go wrong.
+"""What happens over hours, with a turned clock; and the loud alarm, the outbox, the outage alarm and the backup alone.
 
   .venv/bin/python -m unittest tests.test_hours        (about a minute; no camera, nothing leaves the laptop)
 """
