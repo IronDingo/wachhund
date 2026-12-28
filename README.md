@@ -72,6 +72,7 @@ Optional, each of them once:
 |---|---|
 | **a ring that is hard to miss**: on silent, in Do Not Disturb, and when the laptop itself is gone | send `/phone` to your bot and follow it (two minutes, free app “ntfy”; an iPhone needs its version 1.9) |
 | the live picture on your phone | install [Tailscale](https://tailscale.com) on the laptop and the phone, then run `sh setup.sh` again |
+| arming by itself when you leave, and no ring when you come home | with Tailscale on both, send `/auto` to your bot and [read on here](#by-itself) |
 | an encrypted second copy of every alarm | `wachhund proton` (Proton Drive; 64-bit Intel and AMD) |
 | a voice for `/say` and `/warn` | install `espeak-ng` |
 | a face for your bot | `wachhund dress` |
@@ -88,13 +89,36 @@ alarm either.
 |---|---|
 | `/arm`, `/arm now` | switch on, with or without the 60 seconds |
 | `/disarm` | switch off and close the camera |
+| `/auto`, `/auto off` | arm itself when you leave, and know you when you come home |
 | `/photo`, `/clip`, `/live` | a picture, ten seconds of video, the live page |
 | `/status`, `/events` | how it is doing, what happened |
 | `/mute 30` | no messages for 30 minutes; it keeps recording and tells you afterwards what you missed |
 | `/siren`, `/warn`, `/say` | noise, a spoken warning (in German), or your own words from the laptop's speaker |
 | `/ring` | a test: does your phone ring? |
 
-The same works in a terminal: `wachhund arm`, `wachhund status`, and so on.
+The same works in a terminal: `wachhund arm`, `wachhund status`, and so on. So it also works on a key; in Hyprland for example with
+`bind = SUPER SHIFT, L, exec, wachhund arm`.
+
+### By itself
+
+After `/auto` you need no order any more. The laptop asks your phone through your own Tailscale network where it is.
+
+- **You leave:** your phone has been out for five minutes, and the laptop is locked. It arms itself and sends you the photo, silently. The
+  button under it switches it off again, for example when somebody is still at home. Between midnight and five it only asks, because a
+  phone may drop the Wi-Fi while you sleep.
+- **You come home:** the photo of you comes at once, but silently. As soon as your phone is found in the home network, it switches itself
+  off and tells you, with a ring and that photo. Unlocking the laptop does the same.
+- **Somebody else comes in:** the photo comes silently as well, and 30 seconds later it rings (`wait_seconds` in `config.toml`; with 0 it
+  rings at once, and the phone switches nothing off). Then only you can switch it off, no longer your phone by itself.
+
+Take the phone with you, with Wi-Fi on. One that stays at home switches nothing off. If yours doesn't answer, or you come back within five
+minutes, unlock the laptop. What could fool it is on the [security page](.github/SECURITY.md).
+
+**With one tap,** if you prefer that: in the iPhone's app Shortcuts, make a shortcut with the action “Get Contents of URL”: the address of
+your live page with `arm` behind it, method POST, and a header `X-Wachhund` with the value `1`. It can sit on the lock screen, the Action
+button or an NFC tag at the door. With `coming` instead of `arm`, in an automation for when you arrive, your phone announces you itself; that
+helps if it is slow to join the Wi-Fi. Don't make one with `disarm`: if the phone stays at home, a burglar could start it. (The rehearsals send
+the same request; on a real iPhone it is not tried yet.)
 
 ## What rings and what doesn't
 
@@ -115,6 +139,9 @@ laptop doesn't end them. A note about the program itself, such as a full disk, r
 It can also bark by itself: set `bark_after_seconds` in `config.toml`, and when somebody is there and you don't react, the
 laptop warns them aloud, and then its siren goes off. That is off by default, because of the neighbours.
 
+With `/auto`, a person, movement in the dark and a light wait 30 seconds for a sign that it's you; the silent photo comes at once. Whatever
+is done to the laptop itself still rings at once.
+
 After a restart, it depends on the disk: if starting the laptop takes the password of an encrypted disk, it takes you for the owner, tells you
 and switches itself off. Otherwise it stays armed.
 
@@ -122,7 +149,7 @@ Doesn't bite. Sends photos.
 
 ## Who sees the pictures
 
-- **On the laptop:** at most 3 GB and 30 days, in `recordings/`.
+- **On the laptop:** at most 3 GB and 30 days, in `recordings/`. After `/auto`, its log also shows when your phone left and came back.
 - **Telegram:** only your account; the bot ignores everybody else. Telegram's servers can read what a bot sends, as with every bot.
 - **The live page:** only devices signed in to your own Tailscale account, and each of them can also switch the alarm off. If you lose
   one, remove it there. Nothing is open to the internet.
@@ -141,7 +168,7 @@ not that it doesn't exist.
 
 | | Recognises people without a graphics card | Rings when the guarding device itself is gone | Switches off when you come home | Take it instead for |
 |---|---|---|---|---|
-| **Wachhund** | yes | yes | by unlocking the laptop | |
+| **Wachhund** | yes | yes | by unlocking the laptop, or by your phone | |
 | [Frigate](https://docs.frigate.video/) | [yes](https://docs.frigate.video/configuration/object_detectors/) | with a [second machine](https://docs.frigate.video/integrations/mqtt/) or [an add-on](https://frigate-notify.0x2142.com/latest/config/file/) | [by hand](https://docs.frigate.video/configuration/profiles/) | several cameras, recording round the clock, Home Assistant |
 | [ZoneMinder](https://github.com/ZoneMinder/zoneminder) | with [an add-on](https://zmeventnotificationng.readthedocs.io/en/latest/guides/hooks.html) | not found | [by hand](https://zoneminder.readthedocs.io/en/latest/userguide/gettingstarted.html) | many cameras and long archives |
 | [Agent DVR](https://www.ispyconnect.com/) (closed source) | yes; the built-in recognition [needs a licence](https://www.ispyconnect.com/docs/agent/ai-config) | [yes](https://www.ispyconnect.com/docs/agent/server-settings) | [by hand or schedule](https://www.ispyconnect.com/docs/agent/profiles) | Windows, macOS, and knowing *who* it is |
@@ -174,6 +201,7 @@ away. Every message is a file until Telegram has it, so neither a crash nor a lo
 |---|---|
 | `camera.py`, `motion.py`, `detect.py` | take the pictures, notice movement, recognise people, dogs and cats |
 | `wachhund.py` | off, arming, armed; events, alarms, power, lid, lock and light |
+| `home.py` | has he left, has he come home? |
 | `bot.py`, `loud.py`, `outage.py` | Telegram, the ring on silent, and the warning for when the laptop is gone |
 | `backup.py` | the copies on Proton Drive |
 | `web.py`, `page.html` | the live page |

@@ -10,6 +10,7 @@ fps = 15
 delay_seconds = 60          # time to leave the flat after /arm
 lock_screen = true          # arming locks the laptop
 unlock_disarms = true       # unlocking it with your password switches the camera off
+wait_seconds = 30           # with /auto: so long a ring waits for a sign that it's you (0 = not at all)
 
 [alerts]
 person_score = 0.6          # how sure it must be that this is a person (0 to 1)

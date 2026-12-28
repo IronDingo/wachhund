@@ -589,6 +589,42 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual((r.status, tail), (206, whole[-50:]))
             self.assertEqual(get(f'/media/{clip}', Range=f'bytes={len(whole)}-')[0].status, 416)
 
+    def test_auto(self):
+        """/auto finds his phone. Then somebody comes in: the photo comes at once, but silently, and it rings after the
+        wait. Meanwhile the warning at ntfy is due soon. And who may say that it is him: only his phone."""
+        g = Guard('burglar')
+        config = g.home / 'config.toml'
+        config.write_text(config.read_text().replace('[alerts]', 'wait_seconds = 8\n[alerts]'))
+        (g.laptop.folder / 'phone').write_text('192.168.1.23:41641')
+
+        def shortcut(path, device):
+            """What a shortcut on his phone sends, after Tailscale's proxy."""
+            port = int(config.read_text().split('port = ')[1].split()[0])
+            c = http.client.HTTPConnection('127.0.0.1', port, timeout=20)
+            c.request('POST', path, b'{}', {
+                'Host': f'{stage.HOST}:8443', 'X-Wachhund': '1', 'Content-Type': 'application/json', 'Accept': '*/*',
+                'Tailscale-User-Login': stage.ME, 'X-Forwarded-For': device})
+            return c.getresponse().read().decode()
+
+        def due():
+            return [h['In'] for _, verb, path, h, _ in g.world.ntfy if verb == 'POST' and path.endswith('/laptop')]
+        with g:
+            self.assertIn('Switch it on', g.ask('auto'))
+            self.assertIn('✅ On: I know you by phone', g.ask('auto', 'on'))
+            self.assertIn('phone is at home', g.ask('status'))
+            self.assertIn('Only the phone', shortcut('/coming', '100.64.0.8'))
+            self.assertIn('changes nothing', shortcut('/coming', stage.PHONE))
+            (g.laptop.folder / 'phone').write_text('DERP(fra)')
+            g.world.say('arm now', press=True)
+            g.world.wait(lambda m: 'Armed' in text(m) and 'photo' in m[3], 15, 'the photo after arming')
+            silent = g.world.wait(lambda m: 'Person' in text(m), 20, 'the photo')
+            self.assertTrue(not rings(silent) and shows(silent[3]['photo']))
+            alarm = g.world.wait(lambda m: 'Person' in text(m) and rings(m), 12, 'the alarm')
+            self.assertTrue(7 < alarm[0] - silent[0] < 10 and shows(alarm[3]['photo']))
+            until(lambda: due() == ['900s', '38s', '900s'], 15)
+            self.assertIn('Already armed', shortcut('/arm', stage.PHONE))
+            self.assertIn('the phone: out', g.said())
+
 
 class Pieces(unittest.TestCase):
     """Small parts that are hard to provoke on the stage."""
@@ -632,6 +668,7 @@ class Pieces(unittest.TestCase):
         w.tell = lambda t, loud=False, **more: said.append((round(clock - 1000), t.split(',')[0], loud))
         w.motion = type('Moved', (), {'share_in': lambda self, box: 1.0})()
         w.detector = lambda img, floor: [type('Hit', (), {'label': 'person', 'score': 0.9, 'box': (.1, .1, .5, .9)})()]
+        w.him = type('Off', (), {'waits': lambda self, words, **message: ''})()
         frame = cv2.imencode('.jpg', np.zeros((72, 128, 3), np.uint8))[1].tobytes()
         w.event = Event(1e9, 1000.0, 1000.0)
         for clock in np.arange(1000.0, 1000 + 660, 1.0):
