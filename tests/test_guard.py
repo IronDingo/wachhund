@@ -490,6 +490,7 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual(call('/media/../state/state.json', **him)[0], 404)
             self.assertEqual(call('/media/2026-12-27/../../state/ntfy-topic', **him)[0], 404)
             self.assertEqual(call('/now.jpg', **him)[0], 503)
+            self.assertIn(b'<svg', call('/icon.svg', **him)[1])
             self.assertEqual(call('/look', b'', X_Wachhund='1', **him)[0], 200)
             end = time.time() + 8
             while call('/now.jpg?small', **him)[0] != 200 and time.time() < end:

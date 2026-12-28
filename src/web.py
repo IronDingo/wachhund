@@ -67,6 +67,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                        "script-src 'unsafe-inline'; frame-ancestors 'none'")
         if self.headers.get('Sec-Fetch-Site') in ('cross-site', 'same-site'):
             return self.answer(403, b'no')              # another website must not even learn whether the camera is on
+        if url.path == '/icon.svg':
+            return self.answer(200, Path(__file__).with_name('icon.svg').read_bytes(), 'image/svg+xml')
         if url.path == '/state':
             return self.answer(200, json.dumps(app.state()).encode(), 'application/json')
         if url.path == '/now.jpg':
