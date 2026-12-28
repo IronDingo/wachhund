@@ -638,6 +638,7 @@ class Pieces(unittest.TestCase):
         w.tell = lambda t, loud=False, **more: said.append((round(clock - 1000), t.split(',')[0], loud))
         w.motion = type('Moved', (), {'share_in': lambda self, box: 1.0})()
         w.detector = lambda img, floor: [type('Hit', (), {'label': 'person', 'score': 0.9, 'box': (.1, .1, .5, .9)})()]
+        w.him = type('Off', (), {'waits': lambda self, words, **message: ''})()
         frame = cv2.imencode('.jpg', np.zeros((72, 128, 3), np.uint8))[1].tobytes()
         w.event = Event(1e9, 1000.0, 1000.0)
         for clock in np.arange(1000.0, 1000 + 660, 1.0):
