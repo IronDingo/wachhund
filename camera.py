@@ -180,7 +180,7 @@ class Camera:
 class Clip(threading.Thread):
     """One piece of video. Pictures go in as they come, a steady stream comes out, with the time burnt in.
     `done(clip)` is called from this thread when the MP4 is ready or failed (`clip.error`)."""
-    given = collections.deque(maxlen=50)        # names in use: ffmpeg opens its file only seconds later
+    given = collections.deque(maxlen=50)        # names in use: ffmpeg opens its file a moment later
 
     def __init__(self, folder, first, fps, done):
         super().__init__(name='clip', daemon=True)
@@ -201,7 +201,9 @@ class Clip(threading.Thread):
         stamp = rf"%{{pts\:localtime\:{int(self.start_wall)}\:%d.%m.%Y %H\\\:%M\\\:%S}}"
         clock = (f"drawtext={font()}:text='{stamp}':x=14:y=h-th-14:fontsize=22:fontcolor=white:"
                  'box=1:boxcolor=black@0.55:boxborderw=6,') if font() else ''
-        return [*FFMPEG, '-f', 'mjpeg', '-framerate', str(self.fps), '-i', 'pipe:0', '-an', '-threads', '4',
+        # it must not look at seconds of pictures before it writes the first one: the power may be gone by then
+        return [*FFMPEG, '-probesize', '32', '-f', 'mjpeg', '-framerate', str(self.fps), '-i', 'pipe:0', '-an',
+                '-threads', '4',
                 '-vf', f'{clock}format=yuv420p',
                 '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25', '-maxrate', '3M', '-bufsize', '6M',
                 '-g', str(self.fps * 2), '-f', 'matroska', '-cluster_time_limit', '1000', '-flush_packets', '1',

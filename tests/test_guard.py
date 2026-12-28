@@ -264,7 +264,7 @@ class Rehearsal(unittest.TestCase):
         with Guard('burglar') as g:
             g.world.say('/arm now')
             g.world.wait(lambda m: 'Person' in text(m), 30, 'the alarm')
-            time.sleep(4)
+            time.sleep(2)
             g.proc.send_signal(signal.SIGKILL)
             g.proc.wait()
             subprocess.run(['pkill', '-f', str(g.home)])
