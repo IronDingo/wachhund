@@ -91,7 +91,7 @@ alarm either.
 | `/photo`, `/clip`, `/live` | a picture, ten seconds of video, the live page |
 | `/status`, `/events` | how it is doing, what happened |
 | `/mute 30` | no messages for 30 minutes; it keeps recording and tells you afterwards what you missed |
-| `/siren`, `/warn`, `/say …` | noise, a spoken warning (in German), or your own words from the laptop's speaker |
+| `/siren`, `/warn`, `/say` | noise, a spoken warning (in German), or your own words from the laptop's speaker |
 | `/ring` | a test: does your phone ring? |
 
 The same works in a terminal: `wachhund arm`, `wachhund status`, and so on.

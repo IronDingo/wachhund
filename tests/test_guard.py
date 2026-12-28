@@ -366,8 +366,8 @@ class Rehearsal(unittest.TestCase):
             self.assertNotIn('Telegram: no connection', g.ask('status'))
 
     def test_arming_right_after_a_start(self):
-        """Telegram answers the first question at once, not after the long wait for messages: until then the program would
-        say that nobody hears an alarm, and that right after the set-up."""
+        """Telegram answers the first question at once, not only after the long wait for messages. Otherwise the program
+        says right after the set-up that nobody would hear an alarm."""
         with Guard('quiet') as g:
             time.sleep(1)
             self.assertIn('A photo follows', g.ask('arm', 'now'))
