@@ -30,12 +30,13 @@ CARDS = Path('/sys/class/net')
 EXPLAIN = """📱 I see your phone here: {name}. If you like, I arm myself from now on, and I know you by it.
 • It has been out for five minutes, and the laptop is locked: I arm myself and send you the photo, silently. The \
 button under it switches me off again, for example when somebody is still in the flat.
-• Somebody comes in: the photo comes at once, but silently. If your phone has come home as well, or you unlock the \
-laptop, I switch myself off. Otherwise it rings after {wait} seconds.
+• Somebody comes in: {coming}
 So take the phone with you, with Wi-Fi and Tailscale on, and leave the laptop as always: open, plugged in, a lamp on. \
 Whoever takes your phone can come in without a ring.
 
 {how}"""
+COMING = """the photo comes at once, but silently. If your phone has come home as well, or you unlock the laptop, I \
+switch myself off. Otherwise it rings after {} seconds."""
 ON = """✅ On: I know you by {name}. Try it: lock the laptop, take the phone out for ten minutes, and come back in.
 /auto shows how it is doing, “/auto off” ends it."""
 NO_PHONE = """I know you by your phone. For that, Tailscale has to run on this laptop and on the phone, signed in with \
@@ -143,11 +144,21 @@ class Him:
         threading.Thread(target=work, name='phone', daemon=True).start()
 
     def second(self, now):
-        """Once a second."""
-        if self.ring:                                   # first of all, whatever becomes of the rest
-            self.decide(now)
-        if not self.phone:
-            return
+        """Once a second. A mistake in here must not touch the rest of the watch."""
+        try:
+            if self.ring:
+                self.decide(now)
+            if self.phone:
+                self.watch(now)
+        except Exception:
+            self.broke()
+
+    def broke(self):
+        self.app.log(traceback.format_exc())
+        self.app.trouble('phone', 'Something in me broke while I looked for your phone. I go on without it. Details: '
+                                  'journalctl --user -u wachhund')
+
+    def watch(self, now):
         if not self.looking and now >= self.next_look:
             idle = self.place == 'out' and not (self.app.mode == 'off' and self.free)
             self.next_look = now + (1 if self.ring else RARELY if idle else EVERY)
@@ -157,8 +168,9 @@ class Him:
             self.looking = True
         if now - self.heard_at > SILENT and not self.lost:
             self.lost = True
-            self.app.tell(f'📱 Your phone has not answered since {clock(self.heard_at)}. Is Tailscale on there? Until '
-                          'it does, I can’t arm myself, and I know you only by your password.')
+            self.app.tell(f'📱 I have not found your phone since {clock(self.heard_at)}. Is Tailscale on there? With a '
+                          'new router, send “/auto on”. Until I find it, I can’t arm myself, and I know you only by '
+                          'your password.')
 
     def looked(self, where):
         self.looking = False
@@ -198,7 +210,7 @@ class Him:
                    'I had not seen it at home before; perhaps its Wi-Fi is off')
             self.free, self.told = False, True
             self.app.tell(f'📱 Your phone has been out since {since}, but {why}. So I don’t arm myself.',
-                          buttons=[[('🟢 Arm', 'arm_now')]])
+                          buttons=[[('🟢 Arm', 'arm now')]])
 
     def came_home(self, now):
         """Was it out while I was armed, and is it back, for less than ten minutes?"""
@@ -221,27 +233,27 @@ class Him:
             self.app.save()
             return f'\nIf I don’t recognise you, it rings in {max(1, round(self.ring.due - now))} seconds.'
         except Exception:                               # a mistake in here must not swallow an alarm
-            self.app.log(traceback.format_exc())
+            self.broke()
             return ''
 
     def decide(self, now):
         ring = self.ring
         if now >= ring.due:
-            self.ring, self.rang = None, True
             self.app.tell(ring.words, loud=True, **ring.message)
+            self.ring, self.rang = None, True
             self.app.outage.hurry(None)
             self.app.save()
         elif self.came_home(now):                       # it rings as well: if that wasn't him, he sees who it was
             took = round(now - ring.due + self.seconds)
             self.app.tell(self.app.go_off(f'your phone has come home, {took} seconds after I saw you'), loud=True,
-                          photo=ring.message.get('photo'), buttons=[[('🟢 That isn’t me: arm', 'arm_now')]])
+                          photo=ring.message.get('photo'), buttons=[[('🟢 That isn’t me: arm', 'arm now')]])
 
     def armed(self):
-        self.armed_at, self.ring, self.rang = time.monotonic(), None, False
+        self.armed_at = time.monotonic()
 
     def off(self):
         """Switched off. He may have a reason: until the phone has been at home again, I don't arm myself."""
-        self.ring, self.free, self.told = None, False, True
+        self.ring, self.rang, self.free, self.told = None, False, False, True
 
     def unlocked(self):
         """He is at the laptop, whatever his phone says."""
@@ -252,10 +264,11 @@ class Him:
         return {'waits': self.ring.words if self.ring else '', 'rang': self.rang}
 
     def restore(self, old):
-        """I was restarted while armed. What waited then rings now."""
-        self.rang = bool(old.get('rang') or old.get('waits'))
-        if old.get('waits'):
-            self.app.tell(old['waits'], loud=True)
+        """I was restarted. If I am armed again, what waited then is due now."""
+        if self.app.mode == 'armed':
+            self.rang = bool(old.get('rang'))
+            self.ring = Ring(0.0, old['waits'], {}) if old.get('waits') else None
+            self.app.save()
 
     # --- orders -----------------------------------------------------------------------------------------------------
 
@@ -278,7 +291,7 @@ class Him:
                 self.file.unlink(missing_ok=True)
             return o.reply('Off. Only /arm switches me on, and your password or /disarm switches me off.')
         if self.phone and not arg:
-            return o.reply(self.status(), buttons=[[('Switch it off', 'auto_off')]])
+            return o.reply(self.status(), buttons=[[('Switch it off', 'auto off')]])
 
         def question():
             found = phones()
@@ -296,8 +309,9 @@ class Him:
         if not 1 <= pick <= len(near):
             how = ('Switch it on with the button, or with “/auto on”.' if only else 'Which one do you always have with '
                    'you? ' + ', '.join(f'“/auto {k}”: {name}' for k, (name, _) in enumerate(near, 1)))
-            return o.reply(EXPLAIN.format(name=' and '.join(n for n, _ in near), wait=self.seconds, how=how),
-                           buttons=[[('✅ Switch it on', 'auto_on')]] if only else None)
+            coming = COMING.format(self.seconds) if self.seconds else 'it rings at once, as before.'
+            return o.reply(EXPLAIN.format(name=' and '.join(n for n, _ in near), coming=coming, how=how),
+                           buttons=[[('✅ Switch it on', 'auto on')]] if only else None)
         name, addresses = near[pick - 1]
         self.phone = {'name': name, 'addresses': addresses, 'router': network}
         with util.survive('phone'):

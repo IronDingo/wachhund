@@ -291,7 +291,7 @@ class Bot:
                 self.send('A button you pressed reached me only now, so I left it. Press it again if you still want '
                           'it.', loud=True)
             else:
-                self.orders.put(Order(press['data'], reply=self.send))
+                self.orders.put(Order(*press['data'].split(' ', 1), reply=self.send))
             return
         text = msg.get('text', '').strip()
         if not text:

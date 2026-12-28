@@ -102,7 +102,7 @@ class Leaving(Case):
                 self.assertEqual((h.w.mode, h.chat.said), ('off', []))
 
     def test_not_locked(self):
-        """Somebody may be at the laptop, so it doesn't arm, and it says so once. If the lock closes in time, it does."""
+        """Somebody may be at the laptop, so it doesn't arm, and says so once. If the lock closes in time, it does."""
         h = self.house()
         h.lock = ('Hyprland a', False)
         h.run(70)
@@ -116,7 +116,7 @@ class Leaving(Case):
         h.lock = ('Hyprland a', True)                               # it said that it doesn't, so it doesn't
         h.run(3600)
         self.assertEqual((h.w.mode, len(h.chat.said)), ('off', 1))
-        h.order('arm_now')                                          # the button under that message
+        h.order('arm', 'now')                                          # the button under that message
         h.run(5)
         self.assertEqual((h.w.mode, len(h.heard('🟢 Armed'))), ('armed', 1))
         h = self.house()
@@ -242,20 +242,39 @@ class Coming(Case):
                 h.run(30)
                 self.assertEqual((h.w.mode, ['Person' in text for text in self.loud(h)]), ('armed', [True]), h.texts())
 
-    def test_a_return_counts_for_ten_minutes(self):
-        """The phone is back, but nobody came in: he is at a neighbour's, for example. He hears once that it stays
-        armed. Whoever comes in after that may be somebody else."""
-        h = self.away()
-        h.phone = 'here'
-        h.run(300, camera=False)
-        self.assertEqual(h.heard('at home for ten minutes'), [])
-        h.run(1200, camera=False)
-        self.assertEqual([loud for _, loud in h.heard('at home for ten minutes')], [False])
+    def test_he_was_out_before_it_was_armed(self):
+        """He came home, armed it by hand and went to the cellar without the phone. That return is no longer news."""
+        h = self.house()
+        h.lock = ('Hyprland a', False)
+        h.run(70)
+        h.phone = 'out'
+        h.run(400)
+        h.phone, h.lock = 'here', ('Hyprland a', True)
+        h.run(70)
+        h.order('arm', 'now')
         h.run(8)
         h.chat.said.clear()
-        self.comes_in(h)
+        self.assertFalse(self.comes_in(h))
         h.run(30)
         self.assertEqual((h.w.mode, ['Person' in text for text in self.loud(h)]), ('armed', [True]), h.texts())
+
+    def test_a_return_counts_for_ten_minutes(self):
+        """The phone is back, but nobody came in: he is at a neighbour's, for example. He hears once that it stays
+        armed. Whoever comes in after that may be somebody else, also if the phone has fallen silent meanwhile."""
+        for later, news in (('here', [False]), ('', [])):
+            with self.subTest(later=later):
+                h = self.away()
+                h.phone = 'here'
+                h.run(300, camera=False)
+                self.assertEqual(h.heard('at home for ten minutes'), [])
+                h.phone = later
+                h.run(700, camera=False)
+                self.assertEqual([loud for _, loud in h.heard('at home for ten minutes')], news)
+                h.run(8)
+                h.chat.said.clear()
+                self.comes_in(h)
+                h.run(30)
+                self.assertEqual((h.w.mode, ['Person' in text for text in self.loud(h)]), ('armed', [True]), h.texts())
 
     def test_he_unlocks_the_laptop(self):
         h = self.away()
@@ -304,6 +323,19 @@ class Coming(Case):
                 what(h)
                 self.assertTrue(self.comes_in(h, 1), h.texts())
 
+    def test_a_mistake_in_here(self):
+        """The rest of the watch goes on: power, lid and lock. He hears of it once."""
+        h = self.away()
+        h.w.him.watch = None
+        h.run(60)
+        self.assertEqual([loud for _, loud in h.heard('Something in me broke')], [True])
+        h.power = (False, 80)
+        h.run(2)
+        self.assertEqual([loud for _, loud in h.heard('Power gone')], [True])
+        h.lock = ('Hyprland a', False)
+        h.run(3)
+        self.assertEqual(h.w.mode, 'off')
+
     def test_auto_is_switched_off_while_it_waits(self):
         h = self.away()
         self.comes_in(h)
@@ -318,13 +350,21 @@ class Coming(Case):
         again = House(home=h.home)
         self.addCleanup(again.close)
         again.phone = 'here'
-        again.w.restore()
-        self.assertEqual(['🚨 Person' in text for text in self.loud(again)], [True])
         again.w.outage.ready = lambda: True
+        again.w.restore()
+        again.run(2)
+        self.assertEqual(['🚨 Person' in text for text in self.loud(again)], [True], again.texts())
         again.run(6)
         again.chat.said.clear()
         self.assertTrue(self.comes_in(again))
-        self.assertEqual(again.w.mode, 'armed')
+        third = House(home=h.home)                                  # and once more, now that it has rung
+        self.addCleanup(third.close)
+        third.w.outage.ready = lambda: True
+        third.w.restore()
+        third.run(8)
+        third.chat.said.clear()
+        self.assertTrue(self.comes_in(third))
+        self.assertEqual(third.w.mode, 'armed')
 
     def test_at_night(self):
         """Somebody moves in the dark and switches the lamp on: that waits as well."""
@@ -413,15 +453,17 @@ class Guide(Case):
         self.assertIn('Switch it on with the button', asks())
         self.assertFalse(file.exists() or h.w.him.phone)
         self.assertNotIn('By itself', h.w.status())
-        h.order('auto_on')
+        h.order('auto', 'on')
         h.run(1)
         self.assertIn('✅ On: I know you by phone', h.chat.said[-1][1])
         self.assertEqual(json.loads(file.read_text()), {**PHONE, 'addresses': [ADDRESS]})
         self.assertIn('By itself: on. phone is at home', h.w.status())
         self.assertIn('By itself: on', asks())
-        h.order('auto_off')
+        h.order('auto', 'off')
         h.run(1)
         self.assertFalse(file.exists() or h.w.him.phone)
+        h.w.him.looked('out')                                       # the answer to a question from before
+        self.assertIsNone(h.w.him.out_at)
         h.router = ''                                               # he is in no network, or nobody can tell in which
         self.assertIn('doesn’t answer from this network', asks('on'))
 

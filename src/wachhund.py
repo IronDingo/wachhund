@@ -31,7 +31,7 @@ import threading
 import time
 import tomllib
 import traceback
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import util
@@ -382,6 +382,12 @@ class Wachhund:
             self.ship(ev, clip)
         ev.ready.clear()
 
+    def somebody(self, words, kind, gap, **message):
+        """Somebody is there: it rings, if this kind didn't a moment ago, and if it can't wait for a sign of him."""
+        rings = self.may_ring(kind, gap)
+        wait = self.him.waits(words, **message) if rings else ''
+        self.tell(words + wait, loud=rings and not wait, **message)
+
     def check_light(self, look, f):
         """A lamp that goes off or on, or something over the lens."""
         from motion import BRIGHT, DARK
@@ -609,12 +615,12 @@ class Wachhund:
         """Switch off; returns the message that says so."""
         if self.event:
             self.finish()
+        self.him.off()
         was, self.mode, self.announce, self.lock_at = self.mode, 'off', '', None
         self.look_until = 0.0                           # off means closed, even if the live page is still open
         self.wants.clear()
         self.awake.hold(False)
         self.outage.set(False)
-        self.him.off()
         since, self.since = self.since, time.time()
         self.save()
         text = f"⚪ Disarmed{f': {why}' if why else ''}. The camera is off."
@@ -649,18 +655,8 @@ class Wachhund:
         o.reply(f'⏳ Armed in {delay} seconds. {then}' if delay else f'⏳ Arming. {then}',
                 buttons=[[('Stop', 'disarm')]])
 
-    def do_arm_now(self, o):
-        """A button carries no "now"."""
-        self.do_arm(replace(o, arg='now'))
-
     def do_auto(self, o):
         self.him.guide(o)
-
-    def do_auto_on(self, o):
-        self.him.guide(replace(o, arg='on'))
-
-    def do_auto_off(self, o):
-        self.him.guide(replace(o, arg='off'))
 
     def do_coming(self, o):
         self.him.coming(o)
@@ -823,12 +819,6 @@ class Wachhund:
         elif 'video' not in more:
             self.missed.append((text.split('\n')[0], loud, more.get('photo') if loud else None))
 
-    def somebody(self, words, kind, gap, **message):
-        """Somebody is there: it rings, if this kind didn't a moment ago, and if it can't wait for a sign of him."""
-        rings = self.may_ring(kind, gap)
-        wait = self.him.waits(words, **message) if rings else ''
-        self.tell(words + wait, loud=rings and not wait, **message)
-
     def may_ring(self, kind, gap):
         now = time.monotonic()
         if now - self.louds.get(kind, -1e9) < gap:
@@ -861,14 +851,14 @@ class Wachhund:
         files = self.files()
         used, free = sum(size for _, size, _ in files), shutil.disk_usage(self.home).free
         lines.append(f'Recordings: {len(files)} files, {used / 1e6:.0f} MB; {free / 1e9:.0f} GB of disk free')
+        if self.him.phone:
+            lines.append(self.him.status())
         lines.append(f'Backup: {self.backup.status()}')
         if self.mode == 'armed':
             lines.append('Outage alarm: ' + (
                 f'set, last sign of life {stamp(self.outage.last_ok, False)}' if self.outage.ready() else
                 'NOT set, ntfy.sh does not answer' if self.outage.failing else
                 'NOT set yet' if self.bot.well() else 'NOT set, Telegram can’t be reached'))
-        if self.him.phone:
-            lines.append(self.him.status())
         if n := self.bot.waiting():
             lines.append(f'Messages waiting: {n}')
         return '\n'.join(lines)
@@ -950,7 +940,6 @@ class Wachhund:
                 seen = old.get('lock_seen')             # the first version only wrote down that there was one
                 self.lock_seen, self.lock_known = seen if isinstance(seen, str) else '', time.monotonic()
                 self.go_armed('🟢 Armed again after a restart')
-                self.him.restore(old)
                 self.since = old.get('since', self.since)
                 self.save()
             elif self.cfg['arming']['unlock_disarms'] and util.disk_password():
@@ -961,11 +950,10 @@ class Wachhund:
                 self.tell('The laptop was started again while I was armed, so I stay armed. If it was you, switch me '
                           'off with /disarm.', loud=True)
                 self.go_armed('🟢 Armed again')
-                self.him.restore(old)
-                self.save()
         cut = list(self.recordings.rglob('*.mkv'))
         if cut:
             util.forever('rescue', lambda: self.rescue(cut))
+        self.him.restore(old)
 
     def rescue(self, cut):
         from camera import to_mp4
