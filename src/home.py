@@ -24,13 +24,15 @@ GONE = 300                  # only answers from elsewhere for so long: it has le
 BACK = 600                  # its return counts for so long; whoever comes in later may be somebody else
 EVERY, RARELY = 60, 300     # seconds between two looks; RARELY spares its battery while it is out and nothing waits
 UNSURE = 900                # it has been out for so long, and I still can't arm myself: he should know
+MORNING = '05:00'           # what leaves between midnight and then may only have dropped the Wi-Fi in its sleep
 SILENT = 12 * 3600          # no night is longer: Tailscale is off on the phone, or signed out
 MARGIN = 30                 # if the laptop dies while a ring waits, ntfy rings so long after that ring was due
 CARDS = Path(os.environ.get('WACHHUND_NET', '/sys/class/net'))      # the tests have some of their own
 
 EXPLAIN = """📱 I see your phone here: {name}. If you like, I arm myself from now on, and I know you by it.
 • It has been out for five minutes, and the laptop is locked: I arm myself and send you the photo, silently. The \
-button under it switches me off again, for example when somebody is still in the flat.
+button under it switches me off again, for example when somebody is still in the flat. Between midnight and five I \
+only ask, because a phone may drop the Wi-Fi while you sleep.
 • Somebody comes in: {coming}
 So take the phone with you, with Wi-Fi and Tailscale on, and leave the laptop as always: open, plugged in, a lamp on. \
 Whoever takes your phone can come in without a ring.
@@ -129,6 +131,7 @@ class Him:
         self.back_at = None                             # when it came home, after it was out
         self.free = False                               # it has been at home since I was switched off: I may arm myself
         self.told = False                               # he knows that I can't arm myself this time
+        self.alone = False                              # I armed myself: whatever I say about it, it doesn't ring
         self.armed_at = 0.0
         self.ring = None                                # the ring that waits for a sign of him
         self.rang = False                               # no sign came: until I am switched off, nothing waits any more
@@ -203,12 +206,14 @@ class Him:
     def leave(self, now):
         """He has gone. If the laptop is locked, nobody is at it, and I arm myself."""
         since = clock(self.out_at)
-        if self.free and util.locked()[1]:
+        if self.free and since >= MORNING and util.locked()[1]:
             self.app.log(f'arming by myself, the phone has been out since {since}')
+            self.alone = True
             self.app.do_arm(Order('arm', 'now'), f'🟢 Armed by myself, because your phone left at {since}')
         elif not self.told and now - self.out_at >= UNSURE:
-            why = ('as far as I can see, the laptop isn’t locked' if self.free else
-                   'I had not seen it at home before; perhaps its Wi-Fi is off')
+            why = ('I had not seen it at home before; perhaps its Wi-Fi is off' if not self.free else
+                   'at night it may only have dropped the Wi-Fi while you sleep' if since < MORNING else
+                   'as far as I can see, the laptop isn’t locked')
             self.free, self.told = False, True
             self.app.tell(f'📱 Your phone has been out since {since}, but {why}. So I don’t arm myself.',
                           buttons=[[('🟢 Arm', 'arm now')]])
@@ -254,7 +259,7 @@ class Him:
 
     def off(self):
         """Switched off. He may have a reason: until the phone has been at home again, I don't arm myself."""
-        self.ring, self.rang, self.free, self.told = None, False, False, True
+        self.ring, self.rang, self.free, self.told, self.alone = None, False, False, True, False
 
     def unlocked(self):
         """He is at the laptop, whatever his phone says."""

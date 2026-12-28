@@ -526,7 +526,7 @@ class Wachhund:
         if note := self.lock_note():
             notes.append(note)
         self.tell('\n'.join([f'{self.announce}, {stamp(f.wall)}. This is what I see.', *notes]), photo=f.jpeg,
-                  loud=bool(notes), buttons=[[*self.live(), ('🔓 Disarm', 'disarm')]])
+                  loud=bool(notes) and not self.him.alone, buttons=[[*self.live(), ('🔓 Disarm', 'disarm')]])
         self.announce = ''
 
     def lock_note(self):

@@ -127,6 +127,36 @@ class Leaving(Case):
         h.run(65)
         self.assertEqual(h.w.mode, 'armed')
 
+    def test_a_warning_is_no_ring(self):
+        """After /arm it rings if something weakens the watch. When it arms itself, it may be wrong, and he asleep."""
+        h = self.house()
+        h.power = (False, 80)
+        h.run(70)
+        h.phone = 'out'
+        h.run(400)
+        (_, text, loud, _), = h.chat.said
+        self.assertIn('🔋 The laptop is not plugged in', text)
+        self.assertFalse(loud)
+        h.order('disarm')
+        h.order('arm', 'now')
+        h.run(8)
+        self.assertEqual([loud for _, loud in h.heard('not plugged in')], [False, True])
+
+    def test_at_night(self):
+        """Phones may drop the Wi-Fi in their sleep, and then they answer from the mobile network."""
+        h = self.house(start='2026-12-28 01:00')
+        h.run(70)
+        h.phone = 'out'
+        h.run(8 * 3600, camera=False)
+        (_, text, loud, _), = h.chat.said
+        self.assertIn('at night it may only have dropped the Wi-Fi while you sleep. So I don’t arm myself.', text)
+        self.assertEqual((h.w.mode, loud), ('off', False))
+        h.phone = 'here'
+        h.run(400)
+        h.phone = 'out'                                             # and now he goes to work
+        h.run(400)
+        self.assertEqual(h.w.mode, 'armed')
+
     def test_he_switches_it_off_from_afar(self):
         """A friend is in the flat. It stays off until the phone has been at home again."""
         h = self.away()

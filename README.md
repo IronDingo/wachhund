@@ -104,7 +104,8 @@ The same works in a terminal: `wachhund arm`, `wachhund status`, and so on. So i
 After `/auto` you need no order any more. The laptop asks your phone through your own Tailscale network where it is.
 
 - **You leave:** your phone has been out for five minutes, and the laptop is locked. It arms itself and sends you the photo, silently. The
-  button under it switches it off again, for example when somebody is still at home.
+  button under it switches it off again, for example when somebody is still at home. Between midnight and five it only asks, because a
+  phone may drop the Wi-Fi while you sleep.
 - **You come home:** the photo of you comes at once, but silently. As soon as your phone is found in the home network, or you unlock the
   laptop, it switches itself off and tells you, with a ring and the photo.
 - **Somebody else comes in:** the photo comes silently as well, and 30 seconds later it rings (`wait_seconds` in `config.toml`; with 0 it
