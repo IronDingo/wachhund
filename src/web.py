@@ -10,6 +10,7 @@ import queue
 import re
 import socketserver
 import urllib.parse
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -60,7 +61,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         app = self.server.app
         if url.path == '/':
-            return self.answer(200, (app.code / 'page.html').read_bytes(), 'text/html; charset=utf-8',
+            return self.answer(200, Path(__file__).with_name('page.html').read_bytes(), 'text/html; charset=utf-8',
                                Content_Security_Policy="default-src 'none'; img-src 'self' blob:; media-src 'self'; "
                                                        "connect-src 'self'; style-src 'unsafe-inline'; "
                                                        "script-src 'unsafe-inline'; frame-ancestors 'none'")

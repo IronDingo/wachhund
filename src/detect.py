@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-MODEL = Path(__file__).resolve().parent / 'models' / 'dfine_s.onnx'
+MODEL = Path(__file__).resolve().parents[1] / 'models/dfine_s.onnx'
 CLASSES = {0: 'person', 15: 'cat', 16: 'dog'}
 SIZE = 640
 

@@ -26,7 +26,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 CODE = HERE.parent
-sys.path.insert(0, str(CODE))
+sys.path.insert(0, str(CODE / 'src'))
 
 import util                         # noqa: E402
 

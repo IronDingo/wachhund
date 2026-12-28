@@ -18,7 +18,7 @@ import wachhund
 from bot import Order
 from camera import Frame
 
-CONFIG = (Path(wachhund.__file__).with_name('config.toml').read_text(encoding='utf-8')
+CONFIG = ((stage.CODE / 'config.toml').read_text(encoding='utf-8')
           + '\n[test]\ncredentials = "{home}/telegram.env"\ntelegram = "http://127.0.0.1:9"\nntfy = "http://127.0.0.1:9"\n')
 W, H = 1280, 720
 

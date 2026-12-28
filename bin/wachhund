@@ -1,4 +1,4 @@
 #!/bin/sh
 # Finds its folder by itself, wherever that lies, also through the link that setup.sh puts into ~/.local/bin.
 here=$(dirname "$(dirname "$(readlink -f "$0")")")
-exec "$here/.venv/bin/python" "$here/wachhund.py" "$@"
+exec "$here/.venv/bin/python" "$here/src/wachhund.py" "$@"

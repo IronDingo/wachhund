@@ -36,7 +36,7 @@ from pathlib import Path
 import util
 from util import survive
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 HOME = Path(os.environ.get('WACHHUND_HOME', HERE))      # the tests run in a folder of their own
 
 PRE_ROLL = 5            # a clip starts this many seconds before the movement
@@ -53,7 +53,7 @@ RESTLESS = 30           # movement without a person that goes on for so long get
 SAME_VIEW = 0.5         # below this likeness the camera looks at something else
 
 HELP = """/arm – switch on: locks the laptop, 60 seconds to leave (“/arm now” = at once)
-/disarm – switch off, the camera is closed (unlocking the laptop does the same)
+/disarm – switch off, the camera is closed (unlocking the laptop usually does the same)
 /photo – a picture now
 /clip – ten seconds of video now
 /live – the live picture, on your own devices only
@@ -106,7 +106,7 @@ class Wachhund:
         from outage import Outage, topic
         from sound import Sound
 
-        self.home, self.code, self.log = home, HERE, util.log
+        self.home, self.log = home, util.log
         log = util.log
         self.cfg = cfg = tomllib.loads((home / 'config.toml').read_text(encoding='utf-8'))
         self.recordings, self.states = home / 'recordings', home / 'state'

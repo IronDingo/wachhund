@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parent), str(HERE)]
+sys.path.insert(0, str(HERE))
 
 import stage                        # noqa: E402  (first: it keeps the real laptop out)
 import camera                       # noqa: E402

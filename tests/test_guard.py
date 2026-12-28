@@ -15,7 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CODE = HERE.parent
-sys.path[:0] = [str(CODE), str(HERE)]
+sys.path.insert(0, str(HERE))
 
 import cv2                          # noqa: E402
 import numpy as np                  # noqa: E402
@@ -103,7 +103,8 @@ class Guard:
         return self
 
     def start(self):
-        self.proc = subprocess.Popen([sys.executable, str(CODE / 'wachhund.py'), 'run'], stderr=self.log, env=self.env)
+        self.proc = subprocess.Popen([sys.executable, str(CODE / 'src/wachhund.py'), 'run'], stderr=self.log,
+                                     env=self.env)
         end = time.time() + 20
         while 'ready' not in self.said() and time.time() < end:
             time.sleep(0.1)
@@ -112,7 +113,7 @@ class Guard:
         return (self.home / 'log').read_text()
 
     def ask(self, *words):
-        return subprocess.run([sys.executable, str(CODE / 'wachhund.py'), *words], capture_output=True, text=True,
+        return subprocess.run([sys.executable, str(CODE / 'src/wachhund.py'), *words], capture_output=True, text=True,
                               env=self.env).stdout.strip()
 
     def cameras(self):

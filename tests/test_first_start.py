@@ -18,7 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parent), str(HERE)]
+sys.path.insert(0, str(HERE))
 
 import stage                        # noqa: E402  (first: it keeps the real laptop out)
 import bot                          # noqa: E402
@@ -339,14 +339,14 @@ class Script(stage.Case):
             'ffmpeg -hide_banner -encoders', 'uv sync --frozen',
             f'systemctl --user enable --force --now {self.code}/wachhund.service',
             'loginctl enable-linger', 'tailscale status', 'tailscale serve --bg --https=8443 http://127.0.0.1:8790',
-            f'python {self.code}/wachhund.py status'])
+            f'python {self.code}/src/wachhund.py status'])
         self.tools(systemctl='exit 1', tailscale='exit 1')
         self.assertIn(f'By hand: {self.code}/bin/wachhund run', self.run_it('service'))
 
     def test_without_a_token(self):
         self.tools()
         self.run_it()
-        self.assertEqual(self.laptop.calls()[1:], ['uv sync --frozen', f'python {self.code}/wachhund.py setup'])
+        self.assertEqual(self.laptop.calls()[1:], ['uv sync --frozen', f'python {self.code}/src/wachhund.py setup'])
 
     def test_another_one(self):
         """Two installations would share a command and a service: the one that is there stays, a dead link doesn't."""
