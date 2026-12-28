@@ -189,6 +189,15 @@ def lock_screen():
     lock_session()
 
 
+def notify(text):
+    """A note on the desktop, for whoever sits at it."""
+    try:
+        subprocess.run(['notify-send', '--app-name=Wachhund', '--urgency=critical', 'Wachhund', text], timeout=5,
+                       capture_output=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        log(f'no note on the desktop: {e}')
+
+
 def lock_session():
     """logind asks the desktop to lock. GNOME, KDE Plasma and many others obey."""
     _done('loginctl', 'lock-session', 'auto')

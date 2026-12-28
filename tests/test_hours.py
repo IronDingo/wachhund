@@ -110,6 +110,44 @@ class Hours(unittest.TestCase):
         self.assertEqual(len(h.heard('nothing rings now')), 1)
         self.assertEqual(len(h.heard('how an alarm rings')), 2)
 
+    def test_armed_without_a_connection(self):
+        """He gets time to read the note before the screen is locked, and a stop in that time leaves it open. The voice
+        speaks again at the end only if it is still true, and only once if he arms at once."""
+        h, notes, locks, said = self.house(), [], [], []
+        h.w.sound = mock.Mock(on=False, lacks=lambda voice=False: '', say=lambda text, file: said.append(text))
+        with (mock.patch.object(util, 'notify', notes.append),
+              mock.patch.object(util, 'lock_screen', lambda: locks.append(h.clock.t))):
+            def told():
+                return len(notes), len(locks), len(said)
+            h.chat.lost_at = h.clock.time()
+            for name, seconds in (('arm', 3), ('disarm', 20)):
+                h.order(name)
+                h.run(seconds)
+            self.assertEqual(told(), (1, 0, 1))
+            h.order('arm')
+            h.run(3)
+            self.assertEqual(told(), (2, 0, 2))
+            h.chat.lost_at = None                       # back before the 60 seconds are over
+            h.run(70)
+            self.assertEqual(told(), (2, 1, 2))
+            h.order('disarm')
+            h.run(2)
+            h.chat.lost_at = h.clock.time()
+            h.order('arm', 'now')
+            h.run(20)
+            self.assertEqual(told(), (3, 2, 3))
+            h.order('disarm')
+            h.order('arm')
+            h.run(70)
+            self.assertEqual(told(), (4, 3, 5))
+            h.order('disarm')
+            h.run(2)
+            self.assertEqual(len(h.heard('A photo follows')), 0)
+            h.chat.lost_at, h.chat.well = None, lambda: False       # it answers, but nothing has got through for long
+            h.order('arm')
+            h.run(2)
+            self.assertIn('I don’t get through to Telegram', h.chat.said[-1][1])
+
     def test_a_laptop_without_extras(self):
         """What is missing is said once, silently; each order that needs it says so, too."""
         h = self.house()

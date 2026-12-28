@@ -48,7 +48,7 @@ esac''',
         "User": {"7": {"LoginName": ME}}, "Self": {"UserID": 7, "DNSName": f"{HOST}."}})}\'''',
     'espeak-ng': 'while [ "$1" != -w ]; do shift; done; cat > "$2"',        # the "sound" is the text
     'systemd-run': 'exit 1', 'sudo': 'exit 1',
-    'systemctl': '', 'pactl': '', 'pw-play': '', 'paplay': '', 'aplay': '',
+    'notify-send': '', 'systemctl': '', 'pactl': '', 'pw-play': '', 'paplay': '', 'aplay': '',
 }
 # where the real one doesn't work: it only waits, like that one, until its pipe closes
 INHIBIT = '''while [ "${1#--}" != "$1" ]; do shift; done

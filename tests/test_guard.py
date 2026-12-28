@@ -21,6 +21,7 @@ import cv2                          # noqa: E402
 import numpy as np                  # noqa: E402
 
 import stage                        # noqa: E402
+import util                         # noqa: E402
 from detect import Detector         # noqa: E402
 
 CONFIG = '''
@@ -145,6 +146,13 @@ def orphans():
 
 def text(m):
     return m[2].get('text') or m[2].get('caption') or ''
+
+
+def until(test, seconds):
+    end = time.time() + seconds
+    while not test():
+        assert time.time() < end, f'did not happen within {seconds} s'
+        time.sleep(0.1)
 
 
 def rings(m):
@@ -329,6 +337,33 @@ class Rehearsal(unittest.TestCase):
             g.world.say('/arm')
             armed = g.world.wait(lambda m: '🟢 Armed' in text(m), 15, 'the photo after the countdown')
             self.assertIn('This is what I see', text(armed))
+
+    def test_arming_without_a_connection(self):
+        """Nobody would hear an alarm. Whoever arms it then is told: by the answer, by a note that he can read before
+        the screen is locked, and twice by the voice. The status says it, too, until Telegram is back."""
+        with Guard('quiet', delay=9, lock='true') as g:
+            g.laptop.lock(False)
+            g.world.say('/status')
+            self.assertNotIn('Telegram', text(g.world.wait(lambda m: 'Off' in text(m), 10, 'the status')))
+            g.world.down = True
+            until(lambda: 'no connection to Telegram' in g.said(), 20)
+            self.assertIn('Telegram: no connection since', g.ask('status'))
+            said, start = g.ask('arm'), time.time()
+            self.assertIn('⏳ Armed in 9 seconds. ⚠️ Telegram can’t be reached since', said)
+            self.assertIn('right now nobody would hear an alarm', said)
+            self.assertNotIn('A photo follows', said)
+            self.assertIn('nobody would hear an alarm', g.laptop.calls('notify-send')[0])
+            self.assertEqual(g.laptop.calls('loginctl lock-session'), [])
+            until(lambda: g.laptop.calls('loginctl lock-session'), 10)
+            self.assertGreater(time.time() - start, 3)
+            self.assertEqual(len(g.laptop.calls('pw-play')), 1)
+            until(lambda: 'Armed since' in g.ask('status'), 15)
+            until(lambda: len(g.laptop.calls('pw-play')) == 2, 5)
+            page = json.loads(util.ask(g.home, '/state'))
+            self.assertIn('Telegram: no connection since', page['status'])
+            g.world.down = False
+            g.world.wait(lambda m: '🟢 Armed' in text(m) and m[3], 40, 'the photo, once Telegram is back')
+            self.assertNotIn('Telegram: no connection', g.ask('status'))
 
     def test_unlocking(self):
         """Arming locks the desktop. A login service that forgot the lock switches nothing off, his password does."""

@@ -42,6 +42,8 @@ HOME = Path(os.environ.get('WACHHUND_HOME', HERE))      # the tests run in a fol
 PRE_ROLL = 5            # a clip starts this many seconds before the movement
 QUIET = 8               # an event ends after so many seconds without movement
 WARM_UP = 3             # the camera settles and learns the room
+UNREACHED = 'Attention! I cannot reach Telegram. Right now nobody would hear an alarm.'      # said aloud
+READING = 5             # so many seconds a note stays on the screen before the lock covers it
 DISPLAY_OFF = 7         # locking turns the display off after five seconds: that change of light is no movement
 LOOK_EVERY = 0.12       # seconds between two looks for movement
 DETECT_EVERY = 0.3      # seconds between two looks for people while something moves
@@ -151,6 +153,7 @@ class Wachhund:
         self.look_until = self.look_limit = 0.0         # someone looks although it is off
         self.wants = []                                 # photos asked for: (from when, give up at, reply)
         self.ring_at = None                             # when to ring as a test (monotonic)
+        self.lock_at = None                             # when to lock the screen, if not at once (monotonic)
         self.extra = None                               # a clip asked for: (clip, until, reply)
         self.lock_seen = ''                             # the lock screen that was seen closed since it was armed
         self.lock_now, self.lock_known = None, 0.0      # the last answer about it, and when it was of use (monotonic)
@@ -228,8 +231,13 @@ class Wachhund:
             return
         self.ticked = now
         util.tell_systemd('WATCHDOG=1')
+        if self.lock_at and now >= self.lock_at:
+            self.lock_at = None
+            util.lock_screen()
         if self.mode == 'arming' and now >= self.arm_at:
             self.go_armed('🟢 Armed')
+            if self.unheard():
+                self.say_unheard()
         if self.mode != 'off':
             self.check_lock(now)
         if self.mode == 'armed':
@@ -590,7 +598,7 @@ class Wachhund:
         """Switch off; returns the message that says so."""
         if self.event:
             self.finish()
-        was, self.mode, self.announce = self.mode, 'off', ''
+        was, self.mode, self.announce, self.lock_at = self.mode, 'off', '', None
         self.look_until = 0.0                           # off means closed, even if the live page is still open
         self.wants.clear()
         self.awake.hold(False)
@@ -614,11 +622,32 @@ class Wachhund:
         self.muted_until = 0.0
         self.awake.hold(True)
         self.save()
+        lost = self.unheard()
+        if lost:                                        # he must learn it before he leaves, wherever he armed me
+            util.notify(f'{lost} I arm all the same.')
+            if delay:                                   # otherwise it is said in a moment, when I am armed
+                self.say_unheard()
         if self.cfg['arming']['lock_screen']:
-            self.settled = time.monotonic() + (0 if util.locked()[1] else DISPLAY_OFF)
-            util.lock_screen()
-        o.reply(f'⏳ Armed in {delay} seconds. A photo follows.' if delay else '⏳ Arming. A photo follows.',
+            self.settled = time.monotonic() + (0 if util.locked()[1] else DISPLAY_OFF) + (READING if lost else 0)
+            if lost:
+                self.lock_at = time.monotonic() + READING
+            else:
+                util.lock_screen()
+        then = f'{lost} I arm all the same, and send what I see as soon as I can.' if lost else 'A photo follows.'
+        o.reply(f'⏳ Armed in {delay} seconds. {then}' if delay else f'⏳ Arming. {then}',
                 buttons=[[('Stop', 'disarm')]])
+
+    def unheard(self):
+        """What he must know while nothing gets through; '' if all is well."""
+        if self.bot.lost_at:
+            return (f'⚠️ Telegram can’t be reached since {stamp(self.bot.lost_at, False)}: right now nobody would hear '
+                    'an alarm.')
+        return '' if self.bot.well() else '⚠️ I don’t get through to Telegram: right now nobody would hear an alarm.'
+
+    def say_unheard(self):
+        """He may be on his way out, with the screen locked behind him."""
+        if not self.sound.lacks(voice=True):
+            self.sound.say(UNREACHED, self.ram / 'unreached.wav')
 
     def do_disarm(self, o):
         if self.mode == 'off':
@@ -785,6 +814,8 @@ class Wachhund:
         head = {'armed': f'🟢 Armed since {since}', 'off': f'⚪ Off, the camera is {looking}',
                 'arming': f'⏳ Armed in {max(0, round(self.arm_at - time.monotonic()))} seconds'}[self.mode]
         lines = [head]
+        if self.bot.lost_at:
+            lines.append(f'Telegram: no connection since {stamp(self.bot.lost_at, False)}')
         if self.mode == 'armed':
             lines.append(f"Camera: {'no picture' if self.cam_down else 'too dark for faces' if self.blind else 'OK'}")
             n = len(self.count) + bool(self.event)
