@@ -23,6 +23,7 @@ import stage                        # noqa: E402  (first: it keeps the real lapt
 import backup                       # noqa: E402
 import bot                          # noqa: E402
 import detect                       # noqa: E402
+import loud                         # noqa: E402
 import outage                       # noqa: E402
 import sound                        # noqa: E402
 import util                         # noqa: E402
@@ -161,12 +162,13 @@ class Hours(unittest.TestCase):
         with mock.patch.dict(os.environ, PATH=str(nothing)):
             for _ in range(2):
                 h.w.extras()
+            h.w.loud.on = True
             for name in ('siren', 'warn', 'say', 'live'):
                 h.order(name, 'hallo')
             h.run(1)
         (said, loud), = [(text, loud) for _, text, loud, _ in h.chat.said if 'some extras' in text]
         self.assertFalse(loud)
-        for words in ('/siren needs', '/say and /warn need', 'Tailscale', 'wachhund proton'):
+        for words in ('/siren needs', '/say and /warn need', 'Tailscale', 'on silent', 'wachhund proton'):
             self.assertIn(words, said)
         self.assertEqual([len(h.heard(w)) for w in ('No siren', 'I can’t speak', 'No live picture')], [1, 2, 1])
         self.assertIn('Power: plugged in\n', h.w.status())
@@ -478,8 +480,106 @@ class Lock(unittest.TestCase):
                 self.assertEqual(len(h.heard('This is what I see')), mode == 'armed')
 
 
-class Trouble(unittest.TestCase):
-    """The outbox, the outage alarm and the backup, each alone, in real time."""
+class OnSilent(unittest.TestCase):
+    """What rings on silent and in Do Not Disturb as well, and what ends that."""
+
+    def armed(self, on=True):
+        h = House()
+        self.addCleanup(h.close)
+        h.w.loud.on = on
+        h.order('arm', 'now')
+        h.run(12)
+        self.assertEqual([news for news in h.rang() if news], [])
+        return h
+
+    def test_what_rings(self):
+        """What rings in Telegram, together with it. Not what comes silently there, and not a note about myself."""
+        h = self.armed()
+        h.run(50, ball=True)
+        self.assertEqual([loud for _, loud in h.heard('Movement')], [False])
+        h.w.trouble('disk', 'The disk is full.')
+        self.assertEqual([loud for _, loud in h.heard('disk is full')], [True])
+        h.power = False, 80
+        h.run(2)
+        self.assertEqual([(words.split(',')[0], again) for words, again in h.rang()], [('Power gone', True)])
+        h.person = PERSON
+        h.run(4)
+        (words, again), = h.rang()
+        self.assertRegex(words, r'^Person, \d\d:\d\d:\d\d$')
+        self.assertTrue(again)
+        self.assertIn('seen', h.chat.buttons[[text[:8] for _, text, *_ in h.chat.said].index('🚨 Person')])
+
+    def test_muted(self):
+        """Nothing rings while it is muted. Then it does, if there was an alarm; for a note Telegram is enough."""
+        for alarm in (True, False):
+            with self.subTest(alarm=alarm):
+                h = self.armed()
+                h.order('mute', '1')
+                h.run(1)
+                self.assertEqual(h.rang(), [None] * 2)          # it ends what rings now
+                if alarm:
+                    h.person = PERSON
+                else:
+                    h.w.trouble('disk', 'The disk is full.')
+                h.run(5)
+                self.assertEqual(h.rang(), [])
+                h.w.muted_until = h.clock.time()
+                h.run(2)
+                self.assertEqual([loud for _, loud in h.heard('While I was muted')], [True])
+                self.assertEqual(h.rang(), [('While I was muted', True)] * alarm)
+
+    def test_what_ends_it(self):
+        """Whatever he does on his phone, unlocking the laptop, and switching off. Not an order from the laptop: there
+        it may be a program that asks for the status."""
+        h = self.armed()
+        for order in ('seen', 'status', 'nonsense'):
+            h.order(order)
+            h.run(1)
+            self.assertEqual(h.rang(), [None], order)
+        h.w.orders.put(Order('status', reply=h.chat.send, by='the laptop'))
+        h.run(1)
+        self.assertEqual(h.rang(), [])
+        h.lock = 'Hyprland a', False
+        h.run(4)
+        self.assertEqual((h.w.mode, h.rang()), ('off', [None]))
+        h.w.restore()                                   # started again before all of it was taken back
+        self.assertEqual(h.rang(), [None])
+
+    def test_set_up(self):
+        """Off until he has heard it himself, on silent."""
+        h = self.armed(on=False)
+        h.person = PERSON
+        h.run(5)
+        h.person = None
+        self.assertEqual([loud for _, loud in h.heard('🚨 Person')], [True])
+        self.assertEqual(h.rang(), [])
+        h.order('phone')
+        h.run(1)
+        self.assertIn(h.w.topic, h.chat.said[-1][1])
+        h.order(*h.chat.buttons[-1][0].split())
+        h.run(8)
+        self.assertEqual(h.rang(), [None] * 2)          # time to lock the phone
+        h.run(4)
+        self.assertEqual([again for _, again in h.rang()], [True])
+        yes, no = h.chat.buttons[-1]
+        for order, on in ((no, False), (yes, True), ('phone off', False)):
+            h.order(*order.split())
+            h.run(1)
+            self.assertEqual(h.w.loud.on, on, order)
+            self.assertIn(f"Rings on silent: {'yes' if on else 'no'}", h.w.status())
+
+    def test_test_ring(self):
+        """/ring sounds like a real alarm, on silent too, and ends with the button."""
+        h = self.armed()
+        h.chat.lost_at = h.clock.time()                 # ntfy may still be there
+        h.order('ring')
+        h.run(12)
+        self.assertEqual([news and news[1] for news in h.rang()], [None, True])
+        self.assertEqual(h.chat.buttons[-1], ['seen'])
+
+
+class Alone(unittest.TestCase):
+    """For one part of the program alone, in real time."""
 
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix='wachhund-test-'))
@@ -496,6 +596,134 @@ class Trouble(unittest.TestCase):
                 p.chmod(0o700)
         shutil.rmtree(self.home, ignore_errors=True)
         shutil.rmtree(self.ram)
+
+
+class Loud(Alone):
+    """The loud alarm. The stand-in for ntfy knows what will ring in the next minutes, so nobody has to wait for it."""
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.multiple(loud, SETTLE=0.3, LISTEN=0.05)
+        p.start()
+        self.addCleanup(p.stop)
+        self.world.batch, self.reacted = 0.2, 0
+
+    def loud(self, run=True):
+        def answered():
+            self.reacted += 1
+            a.stop()
+        a = loud.Loud('topic', self.home / 'loud.json', self.log.append, answered, self.world.url)
+        if run:
+            threading.Thread(target=a.run, daemon=True).start()
+        return a
+
+    def rings(self, alarm, count, seconds=5):
+        """Wait until the alarm has done its part and so many rings are to come in all: (seconds from now, words)."""
+        end = time.time() + seconds
+        while (len(got := self.world.rang(time.time() + 3600)) != count or alarm.busy()) and time.time() < end:
+            time.sleep(0.02)
+        self.assertFalse(alarm.busy())
+        self.assertEqual(len(got), count, got)
+        return [(round(at - time.time()), words) for at, words, _ in got]
+
+    def test_until_he_reacts(self):
+        """It rings at once, and again and again for ten minutes; not even a laptop that is gone stops that. ntfy learns
+        a few words. The button in ntfy ends it."""
+        a = self.loud()
+        a.ring('🚨 Person, 20:57:03')
+        got = self.rings(a, 1 + len(loud.AGAIN))
+        self.assertEqual([at for at, _ in got], [0, *loud.AGAIN])
+        self.assertEqual({words for _, words in got}, {'Person, 20:57:03'})
+        self.assertLessEqual(got[-1][0], 600)
+        for _, _, headers in self.world.rang(time.time() + 3600):
+            self.assertEqual((headers['Title'], headers['Priority']), ('Wachhund', 'urgent'))
+        time.sleep(0.3)
+        self.assertEqual(self.reacted, 0)
+        self.world.press(self.world.rang()[0])
+        self.rings(a, 1)
+        self.assertEqual(self.reacted, 1)
+
+    def test_next_alarm(self):
+        """Another alarm while it still rings: it rings at once, and the series gets longer, not twice as dense."""
+        a = self.loud()
+        a.ring('🚨 Person, 20:57:03')
+        first = self.rings(a, 1 + len(loud.AGAIN))
+        with mock.patch.object(loud, 'AGAIN', tuple(s + 5 for s in loud.AGAIN) + (700,)):       # five seconds later
+            a.ring('🔌 Power gone, 20:57:08: unplugged, or a power cut.')
+            got = self.rings(a, len(first) + 2)
+        self.assertEqual([words for at, words in got if at in (0, 700)],
+                         ['Person, 20:57:03', 'Power gone, 20:57:08', 'Power gone, 20:57:08'])
+        a.stop()
+        self.rings(a, 2)
+        a.ring('🚨 Person, 21:30:00')                    # after he has reacted, the next one rings like the first
+        self.rings(a, 2 + len(first))
+
+    def test_halfway(self):
+        """Only some of the rings lie at ntfy yet. If he reacts now, the others don't follow. If the program is killed,
+        those come all the same, and started again it can still take them back."""
+        for killed in (False, True):
+            with self.subTest(killed=killed):
+                self.world.ntfy.clear()
+                a = self.loud(run=False)
+                a.turn(True)
+                a.ring('🚨 Person, 20:57:03')
+                a.read(0)
+                for _ in range(4):                      # the first ring, and three more laid ready
+                    a.step()
+                self.assertEqual(len(self.world.rang(time.time() + 3600)), 4)
+                if killed:
+                    a = self.loud()
+                    self.assertTrue(a.on)
+                    self.world.press(self.world.rang()[0])
+                else:
+                    a.stop()
+                    threading.Thread(target=a.run, daemon=True).start()
+                self.rings(a, 1)
+                self.assertEqual(len(self.world.ntfy), 4 + 3 + killed)          # three taken back, and his button
+
+    def test_no_internet(self):
+        """Without internet it goes on trying, says so once, and rings late. If he reacts meanwhile, it doesn't."""
+        a, self.world.down = self.loud(), True
+        a.ring('🚨 Person, 20:57:03')
+        time.sleep(0.3)
+        self.assertTrue(a.busy() and a.failing)
+        self.world.down = False
+        self.rings(a, 1 + len(loud.AGAIN))
+        self.assertFalse(a.failing)
+        self.assertEqual(len(self.log), 1, self.log)
+        a.stop()
+        self.rings(a, 1)
+        self.world.down = True
+        a.ring('🚨 Person, 21:30:00')
+        time.sleep(0.3)
+        a.stop()
+        self.world.down = False
+        time.sleep(3)
+        self.rings(a, 1)
+
+    def test_daily_limit(self):
+        """ntfy.sh takes 250 messages a day. The outage alarm needs its share of what is left, so the rings get fewer;
+        and when nothing is left, it doesn't ask again and again."""
+        for left, rings in ((250, 1 + len(loud.AGAIN)), (20, 1 + 3), (6, 1)):
+            with self.subTest(left=left):
+                self.world.ntfy.clear()
+                self.world.left = left, 3600            # until tomorrow the outage alarm sends seven more
+                a = self.loud()
+                a.ring('🚨 Person, 20:57:03')
+                self.rings(a, rings)
+                time.sleep(0.2)
+                a.stop()
+                self.rings(a, 1)
+                self.assertGreaterEqual(self.world.left[0], min(left - 1, 3600 // outage.EVERY))
+        self.world.left = 0, 3600
+        a.ring('🚨 Person, 20:57:03')
+        time.sleep(0.3)
+        self.assertTrue(a.failing and not a.busy())
+        self.assertIn('429', self.log[-1])
+
+
+class Trouble(Alone):
+    """The outbox, the outage alarm and the backup, each alone, in real time."""
 
     def bot(self, send=True):
         b = bot.Bot('TEST:TOKEN', 42, self.home / 'outbox', self.ram / 'outbox', queue.Queue(), self.log.append,

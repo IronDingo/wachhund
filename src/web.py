@@ -61,6 +61,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         app = self.server.app
         if url.path == '/':
+            if not self.server.local:                   # he looks, so the loud alarm may end
+                app.orders.put(Order('', data=app.reacted))
             return self.answer(200, Path(__file__).with_name('page.html').read_bytes(), 'text/html; charset=utf-8',
                                Content_Security_Policy="default-src 'none'; img-src 'self' blob:; media-src 'self'; "
                                                        "connect-src 'self'; style-src 'unsafe-inline'; "

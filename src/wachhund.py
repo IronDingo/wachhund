@@ -8,7 +8,7 @@
   wachhund photo | clip    a picture or ten seconds of video to Telegram
   wachhund events          the last events
   wachhund ring            rings your phone like an alarm: would you hear it?
-  wachhund phone           sends the instructions for the outage alarm to Telegram (once)
+  wachhund phone           sends to Telegram how your phone rings on silent, and when the laptop is gone (once)
   wachhund proton          connects the Proton Drive backup (once; opens the browser)
   wachhund dress           gives the bot its picture, a few words about itself, and the list of orders
   wachhund run             the service itself (systemd starts it)
@@ -26,7 +26,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import threading
 import time
 import tomllib
 import traceback
@@ -66,10 +65,11 @@ HELP = """/arm – switch on: locks the laptop, 60 seconds to leave (“/arm now
 /siren – 30 seconds of siren from the laptop (“/siren off” stops it)
 /warn – a spoken warning in German
 /say … – the laptop says your words (good for a dog, too)
-/phone – set up the alarm for when the laptop itself is gone"""
+/phone – ring even on silent, and when the laptop itself is gone"""
 
 MENU = [(line.split(' – ')[0].split()[0].lstrip('/'), line.split(' – ')[1].split(':')[0].split(' (')[0][:60])
         for line in HELP.splitlines()]
+STOP = ('✋ Stop ringing', 'seen')                      # under every alarm that rings on silent
 WORDS = {'person': '🚨 Person', 'dark': '🚨 Movement in the dark', 'dog': '🐕 Dog', 'cat': '🐈 Cat',
          'movement': 'Movement, nobody recognised'}
 
@@ -104,6 +104,7 @@ class Wachhund:
         from bot import Bot, credentials
         from camera import Camera
         from detect import Detector
+        from loud import Loud
         from motion import Motion
         from outage import Outage, topic
         from sound import Sound
@@ -126,9 +127,12 @@ class Wachhund:
         self.motion, self.detector = Motion(), Detector()
         self.sound = Sound(self.ram, log, lambda text: self.trouble('sound', text), test.get('volume', 100))
         self.topic = topic(self.states / 'ntfy-topic')
-        self.outage = Outage(self.topic, log, self.bot.well, test.get('ntfy', 'https://ntfy.sh'))
+        ntfy = test.get('ntfy', 'https://ntfy.sh')
+        self.outage = Outage(self.topic, log, self.bot.well, ntfy)
+        self.loud = Loud(self.topic, self.states / 'loud.json', log,
+                         lambda: self.orders.put(internal(self.reacted)), ntfy)
         self.backup = Backup(home, test.get('proton', HERE / 'bin/proton-drive'), cfg['backup']['folder'],
-                             cfg['backup']['keep_days'], log, lambda text: self.tell(text, loud=True))
+                             cfg['backup']['keep_days'], log, lambda text: self.tell(text, loud=True, note=True))
         self.awake = util.StayAwake()
         self.owner, self.web_host = tailscale()
 
@@ -139,7 +143,7 @@ class Wachhund:
         self.event = None
         self.count = []                                 # (clock time, kind) since it was armed
         self.muted_until = 0.0                          # clock time
-        self.missed = collections.deque(maxlen=50)      # what he would have been told meanwhile: (words, loud?, photo)
+        self.missed = collections.deque(maxlen=50)      # what he'd have been told: (words, loud?, an alarm?, photo)
         self.told_at = 0.0                              # the last message (clock time)
         self.louds = {}                                 # when each kind of alarm last rang (monotonic)
         self.looked = self.detected = self.ticked = self.tidied = self.kicked = 0.0
@@ -152,7 +156,7 @@ class Wachhund:
         self.jumped = 0.0                               # the last jump of the light (monotonic)
         self.look_until = self.look_limit = 0.0         # someone looks although it is off
         self.wants = []                                 # photos asked for: (from when, give up at, reply)
-        self.ring_at = None                             # when to ring as a test (monotonic)
+        self.test = None                                # a test alarm: (when (monotonic), which one)
         self.lock_at = None                             # when to lock the screen, if not at once (monotonic)
         self.extra = None                               # a clip asked for: (clip, until, reply)
         self.lock_seen = ''                             # the lock screen that was seen closed since it was armed
@@ -174,6 +178,7 @@ class Wachhund:
         self.extras()
         self.bot.start()
         self.outage.start()
+        self.loud.start()
         self.backup.start()
         for name, make in (('command', lambda: web.control(self, self.states / 'control.sock')),
                            ('live page', lambda: web.page(self, self.cfg['page']['port']))):
@@ -217,7 +222,10 @@ class Wachhund:
             return False
         if callable(order.data):                        # from a thread of my own, never from outside
             order.data()
-        elif order.name.isidentifier() and (act := getattr(self, f'do_{order.name}', None)):
+            return True
+        if order.by != 'the laptop':                    # there it may be a program that asks for the status
+            self.reacted()
+        if order.name.isidentifier() and (act := getattr(self, f'do_{order.name}', None)):
             self.log(f'{order.name}, from {order.by}')
             act(order)
         else:
@@ -243,16 +251,17 @@ class Wachhund:
         if self.mode == 'armed':
             self.guard(now)
         if self.missed and time.time() >= self.muted_until:
-            words, rings, photos = zip(*self.missed, strict=True)
+            words, rings, alarms, photos = zip(*self.missed, strict=True)
             self.missed.clear()
             part = f' (the last 7 of {len(words)})' if len(words) > 7 else ''       # it has to fit under a photo
             self.tell(f'🔔 While I was muted{part}:\n' + '\n'.join(words[-7:]), loud=any(rings),
-                      photo=next(filter(None, photos), None))
+                      note=not any(alarms), photo=next(filter(None, photos), None))
         for want in [w for w in self.wants if now > w[1]]:
             self.wants.remove(want)
             want[2](f'📷 No picture: {self.why_dark()}.')
-        if self.ring_at and now >= self.ring_at:
-            self.ring()
+        if self.test and now >= self.test[0]:
+            (_, ring), self.test = self.test, None
+            ring()
         if self.extra and now > self.extra[1] + 10:
             (clip, _, reply), self.extra = self.extra, None
             clip.finish() if clip else reply(f'📷 No clip: {self.why_dark()}.')
@@ -514,7 +523,9 @@ class Wachhund:
         if note := self.lock_note():
             notes.append(note)
         self.tell('\n'.join([f'{self.announce}, {stamp(f.wall)}. This is what I see.', *notes]), photo=f.jpeg,
-                  loud=bool(notes), buttons=[[*self.live(), ('🔓 Disarm', 'disarm')]])
+                  loud=bool(notes), note=True, buttons=[[*self.live(), ('🔓 Disarm', 'disarm')]])
+        if notes and self.loud.on:                      # he has only just left, so once is enough
+            self.loud.ring(f'Armed with a warning, {stamp(f.wall)}', again=False)
         self.announce = ''
 
     def lock_note(self):
@@ -548,7 +559,7 @@ class Wachhund:
             self.save()
             if self.cfg['arming']['unlock_disarms']:
                 self.tell('🔓 I can’t tell any more when you unlock this laptop: its desktop or its login service '
-                          'ended or was started again. I stay armed; switch me off with /disarm.', loud=True)
+                          'ended or was started again. I stay armed; switch me off with /disarm.', loud=True, note=True)
 
     def guard(self, now):
         last = self.cam.last()
@@ -582,15 +593,16 @@ class Wachhund:
 
         if (self.outage.failing and time.time() - self.outage.failing > 120 and self.bot.lost_at is None
                 and self.may_ring('outage', 6 * 3600)):
-            self.tell('📡 ntfy.sh does not answer, so the alarm for when the laptop itself is gone is not set. I keep '
-                      'trying; everything else works.', loud=True)
+            self.tell('📡 ntfy.sh does not answer, so the alarm for when the laptop itself is gone is not set'
+                      + ', and nothing rings on silent' * self.loud.on + '. I keep trying; everything else works.',
+                      loud=True, note=True)
 
         today, hour = time.strftime('%Y-%m-%d'), time.localtime().tm_hour
         if (hour == self.cfg['alerts']['daily_photo_hour'] and self.daily != today
                 and time.time() - max(self.since, self.told_at) > 6 * 3600):
             self.daily = today
             if self.cam_down or self.event:
-                return self.tell(self.status(), loud=self.cam_down)
+                return self.tell(self.status(), loud=self.cam_down, note=True)
             self.tell(f"All quiet. Armed since {time.strftime('%a %H:%M', time.localtime(self.since))}.", photo=picture)
 
     def why_dark(self):
@@ -607,6 +619,7 @@ class Wachhund:
         self.wants.clear()
         self.awake.hold(False)
         self.outage.set(False)
+        self.reacted()
         since, self.since = self.since, time.time()
         self.save()
         text = f"⚪ Disarmed{f': {why}' if why else ''}. The camera is off."
@@ -699,15 +712,16 @@ class Wachhund:
             return o.reply('Messages are on again.')
         minutes = min(int(o.arg), 1440) if o.arg.isdigit() else 30
         self.muted_until = time.time() + minutes * 60
+        self.reacted()
         o.reply(f'🔕 No messages until {stamp(self.muted_until, False)}. I keep recording.')
 
     def do_ring(self, o):
         """Would he hear an alarm? The first real one stayed unheard: the phone was on Do Not Disturb."""
         from bot import UNHEARD
-        if self.bot.lost_at:
+        if self.bot.lost_at and not self.loud.on:
             return o.reply(f'I have not reached Telegram since {stamp(self.bot.lost_at, False)}: nothing rings now.')
         if o.by == 'Telegram':                          # an open chat doesn't ring, and he is looking at it
-            self.ring_at = time.monotonic() + 10
+            self.test = time.monotonic() + 10, self.ring
             return o.reply('Close this chat and lock your phone: in ten seconds it must ring.')
         self.ring()
         o.reply(f'Your phone must ring now.\n\n{UNHEARD}')
@@ -715,11 +729,14 @@ class Wachhund:
     def ring(self):
         """Even while muted: he asked for it."""
         from bot import UNHEARD
-        self.ring_at = None
-        muted = time.time() < self.muted_until
+        from loud import SILENT
+        muted, on = time.time() < self.muted_until, self.loud.on
+        if on:
+            self.loud.ring(f'Test, {stamp()}')
         self.bot.send(f'🔔 This is how an alarm rings, {stamp()}. If you heard it, all is well.'
+                      + ' It goes on until you press the button.' * on
                       + (f' But I am muted until {stamp(self.muted_until, False)}: no real one rings before.' * muted)
-                      + f'\n\n{UNHEARD}', loud=True)
+                      + f'\n\n{SILENT if on else UNHEARD}', loud=True, buttons=[[STOP]] if on else None)
 
     def do_siren(self, o):
         if o.arg.lower() in ('off', 'stop', 'aus'):
@@ -749,18 +766,37 @@ class Wachhund:
         o.reply('🗣 Saying it in a few seconds.')
 
     def do_phone(self, o):
-        o.reply('📱 <b>The alarm for when the laptop itself is gone</b> (stolen, switched off, no power or internet). '
-                'Once, two minutes:\n\n1. Install the app “ntfy” (App Store, Google Play or F-Droid).\n2. In the app: '
-                f'+, then this topic (tap to copy):\n<code>{self.topic}</code>\n3. Allow notifications.\n\nThen press '
-                'the button and close this chat: within two minutes ntfy must ring.',
-                parse_mode='HTML', buttons=[[('Test it', 'outage')]])
+        """The app ntfy can do what Telegram can't: ring on silent, and when this laptop is gone. The first is off until
+        he says that he has heard it."""
+        from loud import GUIDE, SILENT
+        test = [[('🔊 Ring it', 'phone test')]]
+        match o.arg.lower():
+            case 'test':
+                self.test = time.monotonic() + 10, self.ring_loud
+                o.reply('Lock your phone: in ten seconds it must ring, again and again.')
+            case 'yes':
+                self.loud.turn(True)
+                o.reply('🔊 Good. Every alarm rings like that now: for up to ten minutes, or until you press a button '
+                        'here, write to me, open the live page or unlock the laptop. /ring tests it, “/phone off” '
+                        'switches it off.')
+            case 'no':
+                o.reply('ntfy.sh does not answer right now.\n\n' * self.loud.failing + SILENT, buttons=test)
+            case 'off':
+                self.loud.turn(False)
+                o.reply('Off. Alarms ring in Telegram only. The one for when the laptop itself is gone stays.')
+            case _:
+                o.reply(GUIDE.format(topic=self.topic), parse_mode='HTML', buttons=test)
 
-    def do_outage(self, o):
-        """A real run of the dead man's switch: a warning that nobody pushes back."""
-        def work():                                     # ntfy may be slow, and the watch must go on
-            o.reply('A test warning is on its way. ntfy rings in about a minute.' if self.outage.test() else
-                    'ntfy.sh did not answer. Try again in a minute.')
-        threading.Thread(target=work, name='outage test', daemon=True).start()
+    do_outage = do_phone                                # the button of an older version
+
+    def ring_loud(self):
+        """Silent in Telegram: what he hears can only be ntfy."""
+        self.loud.ring(f'Test, {stamp()}')
+        self.bot.send('🔊 ntfy rings now, again and again. Did you hear it, with the phone on silent?',
+                      buttons=[[('✅ It rang', 'phone yes'), ('🔇 It stayed silent', 'phone no')]])
+
+    def do_seen(self, o):
+        o.reply('Your phone is quiet. I keep watching: the next alarm rings again.')
 
     def do_backup(self, o):
         self.backup.wake.set()
@@ -780,6 +816,7 @@ class Wachhund:
             sound and f'/siren needs {sound}',
             voice and f'/say and /warn need {voice}',
             not shutil.which('tailscale') and '/live needs Tailscale (tailscale.com/download); /photo and /clip work',
+            not self.loud.on and 'an alarm that also rings on silent and in Do Not Disturb needs the app ntfy: /phone',
             not self.backup.on.exists() and 'a copy of every alarm on Proton Drive needs a sign-in: run “wachhund '
                                             'proton” on the laptop') if line]
         if set(lacking) - set(util.load(self.states / 'lacking.json', [])):
@@ -791,13 +828,21 @@ class Wachhund:
         """The button that opens the live page, if there is one: Telegram refuses a message with a bad address."""
         return [('👁 Live', f'https://{self.web_host}/')] if self.owner else []
 
-    def tell(self, text, loud=False, **more):
-        """A message of my own accord. While muted I only keep its first line, for when the mute ends."""
+    def tell(self, text, loud=False, note=False, **more):
+        """A message of my own accord. loud = it rings; an alarm does so on silent as well, a note about myself doesn't.
+        While muted I only keep its first line, for when the mute ends."""
         if time.time() >= self.muted_until:
             self.told_at = time.time()
+            if loud and not note and self.mode == 'armed' and self.loud.on:
+                self.loud.ring(text)
+                more['buttons'] = [*more.get('buttons', []), [STOP]]
             self.bot.send(text, loud=loud, **more)
         elif 'video' not in more:
-            self.missed.append((text.split('\n')[0], loud, more.get('photo') if loud else None))
+            self.missed.append((text.split('\n')[0], loud, loud and not note, more.get('photo') if loud else None))
+
+    def reacted(self):
+        """He knows of it: his phone may be quiet."""
+        self.loud.stop()
 
     def may_ring(self, kind, gap):
         now = time.monotonic()
@@ -810,7 +855,7 @@ class Wachhund:
         """Something of mine doesn't work: say so, once an hour."""
         self.log(text)
         if self.may_ring(f'trouble {kind}', 3600):
-            self.tell(f'⚠️ {text}', loud=self.mode == 'armed')
+            self.tell(f'⚠️ {text}', loud=self.mode == 'armed', note=True)
 
     def status(self):
         since = time.strftime('%a %H:%M', time.localtime(self.since))
@@ -837,6 +882,7 @@ class Wachhund:
                 f'set, last sign of life {stamp(self.outage.last_ok, False)}' if self.outage.ready() else
                 'NOT set, ntfy.sh does not answer' if self.outage.failing else
                 'NOT set yet' if self.bot.well() else 'NOT set, Telegram can’t be reached'))
+        lines.append(f'Rings on silent: {self.loud.status()}')
         if n := self.bot.waiting():
             lines.append(f'Messages waiting: {n}')
         return '\n'.join(lines)
@@ -925,9 +971,11 @@ class Wachhund:
                           'that it was you: I’m off now. /arm switches me on.', loud=True)
                 self.save()
             else:                                       # a burglar could have done it
+                self.go_armed('🟢 Armed again')
                 self.tell('The laptop was started again while I was armed, so I stay armed. If it was you, switch me '
                           'off with /disarm.', loud=True)
-                self.go_armed('🟢 Armed again')
+        if self.mode == 'off':                          # what rang before the restart, he has switched off
+            self.reacted()
         cut = list(self.recordings.rglob('*.mkv'))
         if cut:
             util.forever('rescue', lambda: self.rescue(cut))
@@ -964,7 +1012,7 @@ class Wachhund:
         while self.take():
             pass
         end = time.monotonic() + 4
-        while self.bot.waiting('now') and time.monotonic() < end:
+        while (self.bot.waiting('now') or self.loud.busy()) and time.monotonic() < end:
             time.sleep(0.2)
         self.cam.off()
         self.awake.hold(False)

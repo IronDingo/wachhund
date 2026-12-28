@@ -28,7 +28,7 @@ READY = """
 Ready. In the chat with your bot:
   /photo   does the camera see the room? Its light goes on for some seconds
   /arm     when you leave: it locks the laptop, and after a minute it sends you what it sees
-  /phone   once: the alarm for when the laptop itself is gone"""
+  /phone   once: ring even on silent, and when the laptop itself is gone"""
 SHORT = 'I guard a room: when somebody walks in, I send a photo here.'
 LONG = 'This laptop watches a room while you are out: when somebody walks in, your phone rings and you get a photo.'
 OFFLINE = 'no answer'

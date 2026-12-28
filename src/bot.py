@@ -25,7 +25,6 @@ LONG = 600          # when an alarm has waited so many seconds, he doesn't hear 
 KEEP = 30 * 86400   # what Telegram refused stays here for so long
 IDLE = 30           # a connection unused for so many seconds may be dead
 
-
 UNHEARD = """If it doesn’t ring, it is usually one of these, in this order:
 1. Do Not Disturb or a Focus is on. Let Telegram through:
    iPhone: Settings > Focus > each one you use > Apps > Allow Notifications From > add Telegram.
@@ -33,7 +32,8 @@ UNHEARD = """If it doesn’t ring, it is usually one of these, in this order:
 2. The chat is muted. In the chat, tap the bot’s name at the top and switch its notifications on.
 3. Notifications for Telegram are off: in the phone’s own settings, or in Telegram under Settings > Notifications and \
 Sounds.
-4. The phone is switched to silent, or its volume is down."""
+4. The phone is switched to silent, or its volume is down.
+The way past all of these: send /phone to your bot."""
 
 
 def clock():
@@ -300,7 +300,7 @@ class Bot:
                 self.send('A button you pressed reached me only now, so I left it. Press it again if you still want '
                           'it.', loud=True)
             else:
-                self.orders.put(Order(press['data'], reply=self.send))
+                self.orders.put(Order(*press['data'].split(' ', 1), reply=self.send))
             return
         text = msg.get('text', '').strip()
         if not text:

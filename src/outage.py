@@ -49,15 +49,6 @@ class Outage:
         """Does a warning lie at ntfy that will ring if this laptop falls silent?"""
         return self.armed and self.last_ok >= self.armed_at and time.time() - self.last_ok < self.due
 
-    def test(self):
-        """A warning that nobody pushes back: it rings after a minute. True if ntfy took it."""
-        try:
-            return requests.post(f'{self.base}/test', timeout=15, headers={
-                'In': '60s', 'Title': 'Wachhund: test', 'Priority': 'urgent', 'Tags': 'white_check_mark'},
-                data='This is how it sounds when the laptop is gone. All is well.').ok
-        except requests.RequestException:
-            return False
-
     def run(self):
         while True:
             wait = self.every

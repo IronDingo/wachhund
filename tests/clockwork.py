@@ -113,10 +113,11 @@ class Chat:
     """Stands in for the bot: remembers what was said, and when."""
 
     def __init__(self, clock):
-        self.clock, self.said, self.lost_at = clock, [], None
+        self.clock, self.said, self.lost_at, self.buttons = clock, [], None, []
 
-    def send(self, text, loud=False, **more):
+    def send(self, text, loud=False, buttons=None, **more):
         self.said.append((self.clock.t - 1000, text, loud, more.get('photo')))
+        self.buttons.append([order for row in buttons or [] for _, order in row])
 
     def waiting(self, *lanes):
         return 0
@@ -216,6 +217,13 @@ class House:
     def heard(self, words):
         """(seconds, rings?) of every message with these words."""
         return [(t, loud) for t, text, loud, _ in self.chat.said if words in text]
+
+    def rang(self):
+        """What the loud alarm got to do since the last call: (words, again?), or None for “he has reacted”."""
+        got = []
+        while not self.w.loud.mail.empty():
+            got.append(self.w.loud.mail.get())
+        return got
 
     def texts(self):
         return [(t, text.split('\n')[0][:80], loud) for t, text, loud, _ in self.chat.said]

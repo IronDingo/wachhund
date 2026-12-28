@@ -18,6 +18,7 @@ import threading
 import time
 import unittest
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -239,6 +240,9 @@ class World(http.server.ThreadingHTTPServer):
         self.sent, self.ntfy, self.inbox = [], [], []       # (time, method, fields, files); (time, verb, path, headers)
         self.down, self.refuse, self.choke, self.number = False, None, None, 100
         self.stale = None                                   # a connection idle for so many seconds is dead
+        self.telegram_down = False                          # ... while ntfy still answers
+        self.batch = 0                                      # ntfy: see rang()
+        self.left = None                                    # ntfy: (messages left today, seconds until tomorrow)
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     def say(self, text, chat=42, sender=None, age=0, press=False, name='Ada'):
@@ -250,6 +254,28 @@ class World(http.server.ThreadingHTTPServer):
         self.inbox.append({'update_id': self.number, 'callback_query': {'id': 'x', 'from': who, 'message': msg,
                                                                         'data': text}}
                           if press else {'update_id': self.number, 'message': msg})
+
+    def rang(self, at=None):
+        """What ntfy has sent to the phone by then: (when, words, headers). What still waits there is dropped when a
+        DELETE or another one with its name comes. But the real server writes in batches: too soon, neither helps."""
+        rings = []
+        for now, verb, path, headers, text in list(self.ntfy):
+            topic, _, name = path[1:].partition('/')
+            rings = [r for r in rings if not (name and r[3] == name and r[0] > now and now - r[4] >= self.batch)]
+            if verb == 'POST' and not topic.endswith('-seen'):
+                rings.append((now + int(headers.get('In', '0s')[:-1]), text, headers, name, now))
+        return sorted((r[:3] for r in rings if r[0] <= (at or time.time())), key=lambda r: r[0])
+
+    def to_come(self):
+        """How many rings lie at ntfy for the next minutes. The outage alarm is later, and not among them."""
+        now = time.time()
+        return sum(at > now for at, *_ in self.rang(now + 700))
+
+    def press(self, ring):
+        """He presses the button under a ring in the ntfy app, which then sends what the button says."""
+        kind, _, url = (part.strip() for part in ring[2]['Actions'].split(',')[:3])
+        assert kind == 'http', kind
+        urllib.request.urlopen(url, data=b'').close()
 
     def wait(self, test, seconds, what=''):
         """The first message that passes the test."""
@@ -273,10 +299,12 @@ class Hand(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def answer(self, code, data):
-        body = json.dumps(data).encode()
+    def answer(self, code, data, **headers):
+        body = data if isinstance(data, bytes) else json.dumps(data).encode()
         try:
             self.send_response(code)
+            for k, v in headers.items():
+                self.send_header(k.replace('_', '-'), str(v))
             self.send_header('Content-Length', str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -292,8 +320,10 @@ class Hand(http.server.BaseHTTPRequestHandler):
             return self.connection.close()
         path = urllib.parse.urlsplit(self.path)
         if not (bot := re.fullmatch(r'/bot([^/]+)/(\w+)', path.path)):
-            world.ntfy.append((now, self.command, path.path, dict(self.headers), body.decode()))
-            return self.answer(200, {})
+            return self.ntfy(world, now, path, body.decode())
+        if world.telegram_down:
+            self.close_connection = True
+            return self.connection.close()
         token, method = bot.groups()
         if token not in world.bots:
             return self.answer(401, {'ok': False, 'error_code': 401, 'description': 'Unauthorized'})
@@ -314,6 +344,23 @@ class Hand(http.server.BaseHTTPRequestHandler):
             return self.answer(400, {'ok': False, 'description': 'Bad Request: rehearsal'})
         world.sent.append((now, method, fields, files))
         self.answer(200, {'ok': True, 'result': {}})
+
+    def ntfy(self, world, now, path, text):
+        if path.path.endswith('/json'):                     # what came into a channel since then
+            since = int(dict(urllib.parse.parse_qsl(path.query))['since'])
+            return self.answer(200, b''.join(b'{"event": "message"}\n' for t, _, where, *_ in world.ntfy
+                                             if where == path.path[:-5] and int(t) >= since))
+        if 0 < int(self.headers.get('In', '0s')[:-1]) < 10:
+            return self.answer(400, {'code': 40004, 'error': 'invalid delay parameter: too small'})
+        limit = {}
+        if world.left:                                      # a DELETE counts, too
+            left, until = world.left
+            if not left:
+                return self.answer(429, {'code': 42908, 'error': 'limit reached'}, Retry_After=until)
+            world.left = left - 1, until
+            limit['RateLimit'] = f'"requests";r=50;t=5, "messages";r={left - 1};t={until}'
+        world.ntfy.append((now, self.command, path.path, dict(self.headers), text))
+        self.answer(200, {'id': 'x', 'time': int(now), 'event': 'message'}, **limit)
 
     do_GET = do_POST = do_DELETE = do_PUT = handle_any
 

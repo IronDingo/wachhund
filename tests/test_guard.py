@@ -96,6 +96,7 @@ class Guard:
             (self.home / d).mkdir()
         if proton:
             (self.home / 'state/proton-on').touch()
+        (self.home / 'state/loud.json').write_text('{"on": true}')
         self.log = open(self.home / 'log', 'a+')
         self.proc = None
 
@@ -171,6 +172,10 @@ class Rehearsal(unittest.TestCase):
             self.assertTrue(rings(alarm))
             self.assertTrue(shows(alarm[3]['photo']), 'the alarm photo shows no person')
             self.assertIn('Disarm', alarm[2]['reply_markup'])
+            until(g.world.rang, 1)
+            (at, words, _), = g.world.rang()
+            self.assertLess(abs(at - alarm[0]), 1, 'on silent it rings later than in Telegram')
+            self.assertRegex(words, r'^Person, \d\d:\d\d:\d\d$')
             clip = g.world.wait(lambda m: m[1] == 'sendVideo', 20, 'the first clip')
             self.assertLess(clip[0] - alarm[0], 14, 'the first clip took too long to leave the flat')
             file = g.home / 'clip.mp4'
@@ -189,6 +194,7 @@ class Rehearsal(unittest.TestCase):
             self.assertIn('person', text(off))
             time.sleep(1.5)
             self.assertEqual(g.cameras(), '0', 'the camera is still open after disarming')
+            self.assertEqual(g.world.to_come(), 0, 'it rings on after disarming')
             cloud = {p.name for p in (g.home / 'cloud').rglob('*.*')}
             local = {p.name for p in (g.home / 'recordings').rglob('*.*')}
             self.assertTrue(any(n.endswith('.mp4') for n in cloud) and any(n.endswith('-alarm.jpg') for n in cloud))
@@ -208,6 +214,7 @@ class Rehearsal(unittest.TestCase):
                 else:
                     time.sleep(24)
                 self.assertEqual([text(m) for m in list(g.world.sent) if rings(m)], [])
+                self.assertEqual(g.world.rang(time.time() + 700), [])
 
     def test_two_visits(self):
         """Someone comes and goes, something small keeps moving, someone comes again: the second visit rings, too."""
@@ -268,6 +275,24 @@ class Rehearsal(unittest.TestCase):
             time.sleep(1)
             self.assertTrue(any(n[1] == 'DELETE' for n in g.world.ntfy), 'the outage alarm was not taken back')
 
+    def test_only_telegram_is_gone(self):
+        """Telegram can't be reached during a break-in, and then the program is killed as well: the phone rings all the
+        same, again and again. Started again, it ends that when he disarms."""
+        with Guard('burglar') as g:
+            g.world.say('/arm now')
+            g.world.wait(lambda m: 'Armed' in text(m) and 'photo' in m[3], 15, 'the photo after arming')
+            g.world.telegram_down = True
+            until(g.world.rang, 25)
+            until(lambda: g.world.to_come() == 8, 5)
+            g.proc.send_signal(signal.SIGKILL)
+            g.proc.wait()
+            self.assertFalse(any('Person' in text(m) for m in g.world.sent))
+            g.start()
+            until(lambda: g.said().count('ready') == 2, 20)
+            self.assertGreaterEqual(g.world.to_come(), 6)
+            g.ask('disarm')
+            until(lambda: not g.world.to_come(), 12)
+
     def test_crash(self):
         """Killed in the middle of a clip: armed again after the restart, and the cut-off clip is saved and sent."""
         with Guard('burglar') as g:
@@ -321,7 +346,9 @@ class Rehearsal(unittest.TestCase):
         with Guard('quiet') as g:
             said = g.ask('ring')
             m = g.world.wait(lambda m: 'how an alarm rings' in text(m), 5, 'the test alarm')
-            self.assertTrue(rings(m) and 'Do Not Disturb' in said and 'Do Not Disturb' in text(m))
+            self.assertTrue(rings(m) and 'Do Not Disturb' in said and 'Critical Alerts' in text(m))
+            until(g.world.rang, 2)
+            self.assertIn('Test', g.world.rang()[0][1])
             self.assertFalse([m for m in g.world.sent if 'some extras' in text(m)], 'nothing is missing here')
 
     def test_countdown(self):
@@ -550,6 +577,9 @@ class Rehearsal(unittest.TestCase):
             self.assertTrue(now['running'] and now['alarm'] and now['photo'])
             self.assertIn('one right now', g.ask('status'))
             g.world.wait(lambda m: m[1] == 'sendVideo', 25, 'the first clip')
+            self.assertGreater(g.world.to_come(), 6, 'a page that was open all along proves nothing')
+            self.assertEqual(get('/')[0].status, 200)
+            until(lambda: not g.world.to_come(), 8)     # he looks
             clip = json.loads(get('/state')[1])['events'][0]['clips'][0]
             whole = get(f'/media/{clip}')[1]
             r, piece = get(f'/media/{clip}', Range='bytes=100-299')
