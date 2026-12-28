@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Wachhund: the laptop guards the flat.
 
+  wachhund setup           the first start: the Telegram bot, the camera, and does your phone ring?
   wachhund status          what it is doing
   wachhund arm [now]       switch on: locks the laptop, 60 seconds to leave ("now" = at once)
   wachhund disarm          switch off: the camera is closed, its light goes out
@@ -9,6 +10,7 @@
   wachhund ring            rings your phone like an alarm: would you hear it?
   wachhund phone           sends the instructions for the outage alarm to Telegram (once)
   wachhund proton          connects the Proton Drive backup (once; opens the browser)
+  wachhund dress           gives the bot its picture, a few words about itself, and the list of orders
   wachhund run             the service itself (systemd starts it)
 
 One thread, the loop in run(), owns everything that happens; the others only bring pictures and orders, or carry
@@ -16,14 +18,12 @@ messages and copies away. No sound is ever recorded.
 """
 import collections
 import contextlib
-import http.client
 import itertools
 import json
 import os
 import queue
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import threading
@@ -115,8 +115,10 @@ class Wachhund:
         self.ram = util.ram(home)
         self.orders = queue.Queue()
         test = cfg.get('test', {})                      # other addresses, for the tests
-        token, chat = credentials(test.get('credentials', '~/.config/telegram/credentials.env'))
-        self.bot = Bot(token, chat, self.states / 'outbox', self.ram / 'outbox', self.orders, log,
+        found = credentials(*([test['credentials']] if 'credentials' in test else []))
+        if not found:
+            sys.exit('There is no Telegram bot yet. Run: wachhund setup')
+        self.bot = Bot(*found, self.states / 'outbox', self.ram / 'outbox', self.orders, log,
                        test.get('telegram', 'https://api.telegram.org'))
         self.cam = Camera(cfg['camera'], PRE_ROLL + 4)
         self.motion, self.detector = Motion(), Detector()
@@ -995,23 +997,16 @@ def tailscale():
 
 def ask(name, arg=''):
     """Send an order to the running service."""
-    class Socket(http.client.HTTPConnection):
-        def connect(self):
-            self.sock = socket.socket(socket.AF_UNIX)
-            self.sock.settimeout(20)
-            self.sock.connect(util.short(HOME / 'state/control.sock'))
-    try:
-        c = Socket('wachhund')
-        c.request('POST', f'/{name}', arg.encode(), {'X-Wachhund': '1'})
-        return c.getresponse().read().decode()
-    except OSError:
-        sys.exit('Wachhund is not running. Start it: systemctl --user start wachhund')
+    said = util.ask(HOME, f'/{name}', arg)
+    return said if said is not None else sys.exit('Wachhund is not running. Start it: systemctl --user start wachhund')
 
 
 def proton():
     """Sign in, then prove it: a small file goes up, is found there, and is removed again."""
     from backup import Backup
     tool = HERE / 'bin/proton-drive'
+    if not tool.exists() and subprocess.run(['sh', str(HERE / 'setup.sh'), 'proton']).returncode:
+        sys.exit(1)
     if subprocess.run([str(tool), 'auth', 'login']).returncode:
         sys.exit('The sign-in did not work. Try again: wachhund proton')
     cfg = tomllib.loads((HOME / 'config.toml').read_text(encoding='utf-8'))['backup']
@@ -1037,6 +1032,15 @@ def main(args):
     name, arg = (args or ['status'])[0], ' '.join(args[1:])
     if name == 'run':
         Wachhund().run()
+    elif name == 'setup':
+        from firststart import setup
+        setup(HOME, HERE, MENU)
+    elif name == 'dress':
+        from bot import credentials
+        from firststart import Direct, dress
+        if not (found := credentials()):
+            sys.exit('There is no Telegram bot yet. Run: wachhund setup')
+        dress(Direct(HOME, found[0]), HERE, MENU)
     elif name == 'proton':
         proton()
     elif name in ('status', 'arm', 'disarm', 'photo', 'clip', 'events', 'ring', 'phone'):

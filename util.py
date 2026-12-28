@@ -1,5 +1,6 @@
 """Small helpers: the log, threads that never die quietly, state files, and what the laptop knows about itself."""
 import contextlib
+import http.client
 import json
 import os
 import re
@@ -51,6 +52,21 @@ def ram(home):
 def short(file):
     """The same file under a short name: a socket's name may have 107 letters, however deep the folder lies."""
     return f'/proc/self/fd/{os.open(file.parent, os.O_PATH)}/{file.name}'
+
+
+def ask(home, path, arg=None):
+    """Asks the running service through its socket, or gives it an order (with arg). None if it doesn't run."""
+    class Socket(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = socket.socket(socket.AF_UNIX)
+            self.sock.settimeout(20)
+            self.sock.connect(short(home / 'state/control.sock'))
+    try:
+        c = Socket('wachhund')
+        c.request('GET' if arg is None else 'POST', path, None if arg is None else arg.encode(), {'X-Wachhund': '1'})
+        return c.getresponse().read().decode()
+    except OSError:
+        return None
 
 
 def load(path, default):

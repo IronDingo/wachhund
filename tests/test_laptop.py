@@ -24,30 +24,7 @@ import util                         # noqa: E402
 import wachhund                     # noqa: E402
 
 
-class Case(unittest.TestCase):
-    """A laptop of its own for every test; self.has(...) = only these programs are installed."""
-
-    def setUp(self):
-        folder = tempfile.TemporaryDirectory(prefix='wachhund-test-')
-        self.addCleanup(folder.cleanup)
-        self.dir = Path(folder.name)
-        self.laptop = stage.Laptop(self.dir / 'laptop')
-        self.set(mock.patch.dict(os.environ, self.laptop.env))
-        self.set(mock.patch.object(util, 'SYSTEMD', self.laptop.folder / 'systemd'))
-
-    def set(self, patch):
-        patch.start()
-        self.addCleanup(patch.stop)
-
-    def has(self, **programs):
-        """Only these are installed: name=script."""
-        folder = Path(tempfile.mkdtemp(dir=self.dir))
-        for name, script in programs.items():
-            stage.program(folder / name.replace('_', '-'), script)
-        os.environ['PATH'] = str(folder)
-
-
-class Lock(Case):
+class Lock(stage.Case):
 
     def hyprland(self, name, answer):
         """A Hyprland that says so; closing it is a crash: its socket stays."""
@@ -143,7 +120,7 @@ class Lock(Case):
         util.lock_screen()                              # nothing there: the watch goes on all the same
 
 
-class Power(Case):
+class Power(stage.Case):
 
     def supply(self, **parts):
         """power(...) of a laptop with these: name='type key=value ...'"""
@@ -192,7 +169,7 @@ class Power(Case):
                 self.assertFalse(awake.held)
 
 
-class Speaker(Case):
+class Speaker(stage.Case):
 
     def setUp(self):
         super().setUp()
@@ -284,7 +261,7 @@ class Speaker(Case):
         self.assertEqual((self.used('pw-play'), (self.dir / 'warning.wav').exists()), ([], False))
 
 
-class Extras(Case):
+class Extras(stage.Case):
 
     def test_font(self):
         """A clip without the time in it is better than none."""

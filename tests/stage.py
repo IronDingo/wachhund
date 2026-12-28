@@ -12,16 +12,24 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+import unittest
 import urllib.parse
 from pathlib import Path
+from unittest import mock
 
 import cv2
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
+CODE = HERE.parent
+sys.path.insert(0, str(CODE))
+
+import util                         # noqa: E402
+
 W, H, FPS = 1280, 720, 10
 
 
@@ -96,6 +104,38 @@ def set_up():
 
 
 PROPS = set_up()
+
+
+class Case(unittest.TestCase):
+    """A laptop of its own for every test; self.has(...) = only these programs are installed."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix='wachhund-test-')
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+        self.laptop = Laptop(self.dir / 'laptop')
+        self.set(mock.patch.dict(os.environ, self.laptop.env))
+        self.set(mock.patch.object(util, 'SYSTEMD', self.laptop.folder / 'systemd'))
+
+    def set(self, patch):
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def has(self, **programs):
+        """Only these are installed: name=script."""
+        folder = Path(tempfile.mkdtemp(dir=self.dir))
+        for name, script in programs.items():
+            program(folder / name.replace('_', '-'), script)
+        os.environ['PATH'] = str(folder)
+
+
+def clone(folder):
+    """The code in another folder, like a fresh clone. The packages and the model are links to ours."""
+    shutil.copytree(CODE, folder, ignore=shutil.ignore_patterns('.*', 'models', 'recordings', 'state', 'tests',
+                                                                '__pycache__', 'proton-drive'))
+    for name in ('.venv', 'models'):
+        (folder / name).symlink_to(CODE / name)
+    return folder
 
 
 # --- the scenes -----------------------------------------------------------------------------------------------------
@@ -255,15 +295,15 @@ class Hand(http.server.BaseHTTPRequestHandler):
             return self.answer(401, {'ok': False, 'error_code': 401, 'description': 'Unauthorized'})
         if method == 'getMe':
             return self.answer(200, {'ok': True, 'result': {'id': 1, 'is_bot': True, 'username': world.bots[token]}})
+        fields, files = form(self.headers, body)
         if method == 'getUpdates':
-            asked = dict(urllib.parse.parse_qsl(path.query))
+            asked = fields or dict(urllib.parse.parse_qsl(path.query))
             after, end = int(asked['offset']), time.time() + min(5, int(asked['timeout']))
             while world.inbox and world.inbox[0]['update_id'] < after:
                 del world.inbox[0]                      # confirmed: Telegram forgets them, too
             while not (new := list(world.inbox)) and time.time() < end and not world.down:
                 time.sleep(0.05)
             return self.answer(200, {'ok': True, 'result': new})
-        fields, files = form(self.headers, body)
         if world.choke and world.choke in (fields.get('caption') or ''):
             return self.answer(502, {})                 # this one message breaks something at Telegram's end
         if world.refuse == method:

@@ -303,16 +303,20 @@ class Bot:
             return
         self.orders.put(Order(name, rest.strip(), self.send))
 
-    def call(self, method, **data):
-        """One direct call (setup and tests)."""
-        r = requests.post(f'{self.base}/{method}', json=data, timeout=20)
-        return r.json()
+
+FILES = ('~/.config/wachhund/telegram.env',
+         '~/.config/telegram/credentials.env')          # the first version's place
 
 
-def credentials(path):
-    env = {}
-    for line in Path(path).expanduser().read_text(encoding='utf-8').splitlines():
-        if '=' in line and not line.lstrip().startswith('#'):
-            k, v = line.split('=', 1)
-            env[k.strip()] = v.strip().strip('"\'')
-    return env['TELEGRAM_TOKEN'], env['TELEGRAM_CHAT']
+def credentials(*files):
+    """(token, chat) from the first of these files that has both; None if there is none."""
+    for file in files or FILES:
+        env = {}
+        with contextlib.suppress(OSError, ValueError):
+            for line in Path(file).expanduser().read_text(encoding='utf-8').splitlines():
+                if '=' in line and not line.lstrip().startswith('#'):
+                    k, v = line.split('=', 1)
+                    env[k.strip()] = v.strip().strip('"\'')
+        if env.get('TELEGRAM_TOKEN') and env.get('TELEGRAM_CHAT'):
+            return env['TELEGRAM_TOKEN'], env['TELEGRAM_CHAT']
+    return None
