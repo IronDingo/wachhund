@@ -144,7 +144,7 @@ class Wachhund:
         self.louds = {}                                 # when each kind of alarm last rang (monotonic)
         self.looked = self.detected = self.ticked = self.tidied = self.kicked = 0.0
         self.check_until = 0.0                          # look for people even without movement until then
-        self.lights = collections.deque(maxlen=40)      # (brightness, picture) of the last seconds
+        self.lights = collections.deque(maxlen=40)      # (look, picture) of the last seconds
         self.blind, self.turned = False, None
         self.same, self.fresh_at = b'', 0.0             # the last picture, and when it was a new one (monotonic)
         self.alive = 0                                  # how many new ones in a row
@@ -292,7 +292,7 @@ class Wachhund:
             if self.alive < 10:                         # some cameras send one still picture after every start
                 return
             self.cam_down, self.warm = False, f.t + WARM_UP
-            self.motion.reset()
+            self.motion.reset(self.blind)
             self.tell('📷 The camera is back.', photo=f.jpeg)
         if f.t < self.warm:
             return
@@ -379,7 +379,7 @@ class Wachhund:
     def check_light(self, look, f):
         """A lamp that goes off or on, or something over the lens."""
         from motion import BRIGHT, DARK
-        self.lights.append((look.light, f))
+        self.lights.append((look, f))
         blind = look.light < (BRIGHT if self.blind else DARK) or look.detail < 6
         if blind == self.blind:
             self.turned = None
@@ -389,13 +389,15 @@ class Wachhund:
             return
         before, picture = next(x for x in self.lights if f.t - x[1].t <= 3.5)
         self.blind, self.turned = blind, None
-        sudden = abs(before - look.light) > 15 or look.detail < 6
+        self.motion.reset(blind, f.jpeg)                # and what only the fading light seemed to move is forgotten
+        sudden = abs(before.light - look.light) > 15 or before.detail > 2 * look.detail
         if blind and sudden:
             self.tell(f'⚫ The picture went black at once, {stamp(f.wall)}: the light went off, or something covers '
                       'the camera. This is the last good picture.', photo=picture.jpeg, loud=self.may_ring('black', 60))
         elif blind:
             self.tell(f'🌙 It is getting too dark to recognise anyone ({stamp(f.wall)}). From now on any movement '
-                      'rings. A lamp left on would help.')
+                      'rings, as long as the camera can still make it out. In full darkness it sees nothing: leave a '
+                      'lamp on next time.')
         elif sudden:
             self.tell(f'💡 A light went on in the dark flat, {stamp(f.wall)}', photo=f.jpeg,
                       loud=self.may_ring('lamp', 60))
@@ -501,8 +503,10 @@ class Wachhund:
         self.blind = look.light < DARK or look.detail < 6
         notes = []
         if self.blind:
+            self.motion.reset(True, f.jpeg)
             notes.append('🌙 The picture is almost black: the room is dark, or something covers the lens (a sticker, a '
-                         'slider?). Any movement rings, but I can’t recognise anyone. Leave a lamp on.')
+                         'slider?). I can’t recognise anyone, and movement rings only if the camera can still make '
+                         'it out. Leave a lamp on.')
         if not self.plugged:
             notes.append(f'🔋 The laptop is not plugged in ({self.level} %).')
         if not self.awake.held:

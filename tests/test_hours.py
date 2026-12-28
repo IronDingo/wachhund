@@ -14,12 +14,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import stage                        # noqa: E402  (first: it keeps the real laptop out)
 import backup                       # noqa: E402
 import bot                          # noqa: E402
+import detect                       # noqa: E402
 import outage                       # noqa: E402
 import sound                        # noqa: E402
 import util                         # noqa: E402
@@ -251,6 +254,52 @@ class Hours(unittest.TestCase):
         h.view = ROOM
         h.run(30)
         self.assertEqual([len(h.heard(w)) for w in ('A light went on', 'something else')], [1, 0], h.texts())
+
+    def test_dark_room(self):
+        """An average brightness of 8 of 255, armed in the dark or in the evening before. Nothing rings while nobody is
+        there, but somebody who walks through the room does, even if nobody could recognise them."""
+        for name, evening in (('armed in the dark', 0), ('after an evening', 300)):
+            with self.subTest(name):
+                h, walk = self.house(), stage.walk()
+                h.view = walk[0]
+                h.order('arm', 'now')
+                h.run(15, light=0.2 if evening else 0.06)
+                for k in range(4 * evening):
+                    h.run(0.25, light=0.2 - 0.14 * k / (4 * evening))
+                h.run(45, light=0.06)
+                self.assertEqual(len(h.heard('almost black' if not evening else 'too dark')), 1, h.texts())
+                self.assertEqual(h.heard('Movement in the dark'), [], h.texts())
+                for h.view in walk[60:]:
+                    h.run(0.125, light=0.06)
+                self.assertEqual([loud for _, loud in h.heard('Movement in the dark')], [True], h.texts())
+
+    def test_dusk_and_dawn(self):
+        """An evening and a morning in two rooms, one of them with little contrast. A coat hangs there that looks like a
+        person. All of it stays silent."""
+        for name, room in (('sample room', stage.walk()[0]), ('little contrast', ROOM)):
+            with self.subTest(name):
+                h = self.house()
+                h.view = room
+                h.order('arm', 'now')
+                h.run(15, light=0.5)
+                h.w.detector = lambda img, floor=0.35: [detect.Hit('person', 0.95, (0.4, 0.3, 0.5, 0.8))]
+                evening = [0.5 - 0.44 * k / 400 for k in range(400)]
+                for light in evening + [0.06] * 100 + evening[::-1]:
+                    h.run(0.25, light=light)
+                h.run(15, light=0.5)
+                self.assertEqual([loud for _, loud in h.heard('too dark to recognise')], [False], h.texts())
+                self.assertEqual([text for _, text, loud in h.texts() if loud], [])
+
+    def test_covered(self):
+        """Something is put over the lens. It rings even if light still comes through and the room was dim before."""
+        for light in (1.0, 0.45):
+            with self.subTest(light):
+                h = self.house()
+                h.order('arm', 'now')
+                h.run(20, light=light)
+                h.view = np.full_like(ROOM, 127)
+                h.run(5, light=light)
+                self.assertEqual([loud for _, loud in h.heard('went black at once')], [True], h.texts())
 
     def test_no_outage_alarm(self):
         """ntfy.sh doesn't answer: he hears that this net is missing, once, and the status doesn't claim otherwise."""

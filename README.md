@@ -38,7 +38,7 @@ recognising people and writing to Telegram, [others can do as well](#compared-wi
 
 | You need | It can't |
 |---|---|
-| a laptop with Linux (systemd) and a webcam that gives MJPEG pictures, as most do; plugged in and left open | see in the dark: it notices movement but recognises nobody, so leave a lamp on |
+| a laptop with Linux (systemd) and a webcam that gives MJPEG pictures, as most do; plugged in and left open | see in the dark: in dim light it notices movement but recognises nobody, in a nearly black room it notices nothing, so leave a lamp on |
 | Telegram on your phone | watch more than one room |
 | the free ntfy app, for the case that the laptop itself is gone | call the police; it is no certified alarm system |
 | no graphics card: guarding a quiet room took about 17 % of one processor core and 240 MB on the laptop it was built on | send anything while the internet is down; it sends it afterwards, and ntfy rings in the meantime |
@@ -101,7 +101,7 @@ The same works in a terminal: `wachhund arm`, `wachhund status`, and so on.
 | It sees | Your phone |
 |---|---|
 | a person | rings at once with a photo; silent photos and 20-second clips follow; whoever stays rings again every five minutes |
-| movement in the dark | rings: it can't tell who it is |
+| movement in the dark, if the camera can still make it out | rings: it can't tell who it is |
 | the picture goes black, or a light goes on in the dark | rings |
 | someone turns the laptop, so that the camera looks at something else | rings |
 | power unplugged, battery low, lid closed, camera without a picture or hanging | rings |
