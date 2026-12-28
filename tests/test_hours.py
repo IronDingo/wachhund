@@ -531,7 +531,8 @@ class Trouble(unittest.TestCase):
             s.stop()
             time.sleep(0.5)
             self.assertEqual((s.on, told), (False, []))
-            player.write_text('#!/bin/sh\nexit 1\n')
+            for name in ('pw-play', 'paplay', 'aplay'):
+                stage.program(player.with_name(name), 'exit 1')
             s.siren()
             time.sleep(0.5)
             self.assertEqual(['speaker does not work' in t for t in told], [True])
