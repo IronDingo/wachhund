@@ -15,8 +15,8 @@
 
 ## What it doesn't protect against
 
-- It is no certified alarm system, it calls no police, and it sees one room. It needs light: in the dark it notices
-  movement but recognises nobody.
+- It is no certified alarm system, it calls no police, and it sees one room. It needs light: in dim light it notices
+  movement but recognises nobody, and in a nearly black room it notices nothing.
 - Whoever knows the password of your laptop, or has your unlocked phone, can switch it off. So can anybody where the
   lock screen asks for no password.
 - If a disk is encrypted but opens by itself (with the laptop's TPM chip) and Wachhund doesn't notice that, a restart
