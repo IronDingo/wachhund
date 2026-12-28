@@ -106,8 +106,8 @@ After `/auto` you need no order any more. The laptop asks your phone through you
 - **You leave:** your phone has been out for five minutes, and the laptop is locked. It arms itself and sends you the photo, silently. The
   button under it switches it off again, for example when somebody is still at home. Between midnight and five it only asks, because a
   phone may drop the Wi-Fi while you sleep.
-- **You come home:** the photo of you comes at once, but silently. As soon as your phone is found in the home network, or you unlock the
-  laptop, it switches itself off and tells you, with a ring and the photo.
+- **You come home:** the photo of you comes at once, but silently. As soon as your phone is found in the home network, it switches itself
+  off and tells you, with a ring and that photo. Unlocking the laptop does the same.
 - **Somebody else comes in:** the photo comes silently as well, and 30 seconds later it rings (`wait_seconds` in `config.toml`; with 0 it
   rings at once, and the phone switches nothing off). Then only you can switch it off, no longer your phone by itself.
 
