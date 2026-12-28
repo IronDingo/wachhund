@@ -142,7 +142,7 @@ Doesn't bite. Sends photos.
 
 ## Who sees the pictures
 
-- **On the laptop:** at most 3 GB and 30 days, in `recordings/`.
+- **On the laptop:** at most 3 GB and 30 days, in `recordings/`. After `/auto`, its log also shows when your phone left and came back.
 - **Telegram:** only your account; the bot ignores everybody else. Telegram's servers can read what a bot sends, as with every bot.
 - **The live page:** only devices signed in to your own Tailscale account, and each of them can also switch the alarm off. If you lose
   one, remove it there. Nothing is open to the internet.
