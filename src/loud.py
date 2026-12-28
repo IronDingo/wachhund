@@ -116,6 +116,7 @@ class Loud:
         if self.calls:
             answer = self.post(self.calls[0][0])
             text, again = self.calls.pop(0)
+            self.since = int(now)                       # a press from before must not silence this one
             with contextlib.suppress(ValueError, KeyError, TypeError):
                 self.since = int(answer.json()['time'])
             if again:

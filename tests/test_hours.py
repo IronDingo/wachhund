@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
+import requests
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -741,6 +742,20 @@ class Loud(Alone):
         self.world.down = False
         time.sleep(3)
         self.rings(a, 1)
+
+    def test_old_press(self):
+        """He ended an earlier alarm in ntfy. That must not silence the next one, even if ntfy doesn't say how late it
+        is there."""
+        a, unknown = self.loud(), mock.patch.object(requests.Response, 'json', mock.Mock(side_effect=ValueError))
+        for n, clock in enumerate((contextlib.nullcontext(), unknown)):
+            with self.subTest(n), clock:
+                a.ring('🚨 Person, 20:57:03')
+                self.rings(a, n + 1 + len(loud.AGAIN))
+                time.sleep(0.2)
+                self.assertEqual(self.reacted, n)
+                self.world.press(self.world.rang()[-1])
+                self.rings(a, n + 1)
+                time.sleep(1)                           # ntfy counts in whole seconds
 
     def test_daily_limit(self):
         """ntfy.sh takes 250 messages a day. The outage alarm needs its share of what is left, so the rings get fewer;
