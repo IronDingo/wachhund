@@ -179,6 +179,9 @@ footer p + p { margin-top: .8em }
   .msg p { padding: 6px 10px 7px; font-size: .875rem }
   .keys { display: none }
   .bell { scroll-margin-top: 384px }
+  /* the verdict has scrolled away when somebody presses the lower bells, so the bell itself says what it does */
+  .js .bell[aria-pressed=true] small { position: static; width: auto; height: auto; clip-path: none }
+  .bell[aria-pressed=true] .name { padding-block: 5px 6px }
   .steps li { grid-template-columns: 46px minmax(0, 1fr); gap: 0 16px }
   .number { width: 46px; height: 46px; font-size: 1.5rem }
   .type { margin: 22px 0 0 -62px; padding: 16px 18px }
@@ -243,7 +246,7 @@ footer p + p { margin-top: .8em }
       <li><button class="bell rings" type="button" data-bell="stolen" aria-pressed="false"><span class="name">The laptop gets stolen <small>Rings, usually within 15 minutes.</small></span><span class="push"></span></button></li>
       <li><button class="bell rings" type="button" data-bell="offline" aria-pressed="false"><span class="name">The internet goes down <small>Rings, usually within 15 minutes.</small></span><span class="push"></span></button></li>
       <li><button class="bell" type="button" data-bell="dog" aria-pressed="false"><span class="name">The dog gets up <small>One silent photo.</small></span><span class="push"></span></button></li>
-      <li><button class="bell" type="button" data-bell="fireworks" aria-pressed="false"><span class="name">Fireworks flash outside <small>One silent photo, usually. Only simulated so far.</small></span><span class="push"></span></button></li>
+      <li><button class="bell" type="button" data-bell="fireworks" aria-pressed="false"><span class="name">Fireworks flash outside <small>Usually silent. Simulated so far.</small></span><span class="push"></span></button></li>
       <li><button class="bell" type="button" data-bell="home" aria-pressed="false"><span class="name">You come home <small>It switches itself off.</small></span><span class="push"></span></button></li>
     </ul>
     <div class="phone" id="phone"><div class="screen">
@@ -359,7 +362,8 @@ const make = (tag, props = {}, ...inside) => { const e = Object.assign(document.
 const heads = [$('head').innerHTML, '<i>🔔</i><div><b>ntfy</b><span>your own channel</span></div>']
 const keys = $('chat').querySelector('.keys')
 const buttons = [...document.querySelectorAll('.bell')]
-buttons.forEach(bell => bell.onclick = () => {
+buttons.forEach(bell => bell.onclick = event => {
+  const at = bell.getBoundingClientRect().top
   const [photo, alt, text, first, more, kind] = bells[bell.dataset.bell], message = make('div', { className: 'msg new' })
   if (photo) message.append(make('img', { src: `site/${photo}.jpg`, width: 640, height: 360, alt }))
   message.append(kind == 2 ? make('p', {}, make('b', {}, 'Wachhund is silent\n'), text) : make('p', {}, text))
@@ -367,6 +371,8 @@ buttons.forEach(bell => bell.onclick = () => {
   $('chat').replaceChildren(message, ...(kind == 1 ? [keys] : []))
   $('verdict').replaceChildren(make('b', {}, first), ' ' + more)
   buttons.forEach(b => b.setAttribute('aria-pressed', b == bell))
+  // on a phone, message and verdict stand above the bells and differ in length: keep the bells under the finger
+  if (event.isTrusted) scrollBy({ top: bell.getBoundingClientRect().top - at, behavior: 'instant' })
   $('phone').classList.remove('shake')
   if (bell.classList.contains('rings')) { void $('phone').offsetWidth; $('phone').classList.add('shake') }
   history.replaceState(null, '', '#' + bell.dataset.bell)
