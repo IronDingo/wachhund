@@ -170,7 +170,8 @@ Doesn't bite. Sends photos.
 ## Compared with others
 
 From their own documentation, read on 27 December 2026; none of them was installed for this. “Not found” means that it isn't written there,
-not that it doesn't exist.
+not that it doesn't exist. When a laptop is a good camera at all, and when to buy one instead:
+[Can you use an old laptop as a security camera?](https://irondingo.github.io/wachhund/old-laptop-security-camera.html)
 
 | | Recognises people without a graphics card | Rings when the guarding device itself is gone | Switches off when you come home | Take it instead for |
 |---|---|---|---|---|
