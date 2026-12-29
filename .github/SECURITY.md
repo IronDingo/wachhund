@@ -19,6 +19,11 @@
 
 - It is no certified alarm system, it calls no police, and it sees one room. It needs light: in dim light it notices
   movement but recognises nobody, and in a nearly black room it notices nothing.
+- In a dark room it goes by what gets darker, because whoever is there stands before something. Light alone rings only
+  if it stays for four seconds, or flickers for six in a night without other flashes. So the beam of a torch may pass
+  for headlights until its owner is in the picture. Leave a lamp on: then it recognises people.
+- While light flashes into a lit room, whatever looks as it did in the calm room counts as a thing, like a coat on a
+  hook. So somebody who was in the picture already when you armed it doesn't ring then until they take a step.
 - Whoever knows the password of your laptop, or has your unlocked phone, can switch it off. So can anybody where the
   lock screen asks for no password.
 - After `/auto`, the phone in your pocket is a key: whoever steals it, unlocked or not, can come in without a ring. You

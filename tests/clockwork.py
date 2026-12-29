@@ -153,6 +153,15 @@ NOISE = [np.random.default_rng(k).normal(0, 2, (H, W, 1)) for k in range(6)]
 ROOM, WALL = structure(3), structure(8)
 
 
+def beam(x, y, reach):
+    """Light on one part of the view, soft at its edges: for run(light=...)."""
+    down, right = np.mgrid[0:H, 0:W].astype(np.float32)
+    return np.exp(-(((right / W - x) / reach) ** 2 + ((down / H - y) / reach / 1.4) ** 2))[..., None]
+
+
+WINDOW = beam(0.7, 0.4, 0.4)
+
+
 class House:
     """h = House('2026-12-28 08:00'); h.order('arm', 'now'); h.run(30); h.chat.said"""
 
@@ -209,6 +218,11 @@ class House:
 
     def order(self, name, arg=''):
         self.w.orders.put(Order(name, arg, self.chat.send))
+
+    def flash(self, light, power=0.5, seconds=4, where=WINDOW, fades=5):
+        """Fireworks outside: for a moment light falls in through a window, then it is as dark as before."""
+        for k in range(8 * seconds):
+            self.run(0.125, light=light + power * np.exp(-k / fades) * where)
 
     def run(self, seconds, jpeg=None, light=1.0, ball=False, camera=True):
         """Turn the loop of the program for so long. jpeg = always this picture; camera = False: none at all."""

@@ -54,6 +54,10 @@ HOWL = 20               # the laptop's own siren comes so many seconds after its
 NEW_VISIT = 60          # nobody seen for so long: the next one is a new alarm, even if something kept moving
 RESTLESS = 30           # movement without a person that goes on for so long gets its silent photo at once
 SAME_VIEW = 0.5         # below this likeness the camera looks at something else
+STAYS = 4               # light that comes into a dark room and stays for so many seconds rings: a lamp next door
+LAMP = 3                # ... and one that lights up the room itself after so many
+FLICKER = 6             # ... light that comes and goes only after so many (a torch?), and not at all in a night of
+FLASHES = 3             # fireworks, lightning or passing cars: so many short flashes within half an hour
 
 HELP = """/arm – switch on: locks the laptop, 60 seconds to leave (“/arm now” = at once)
 /disarm – switch off, the camera is closed (unlocking the laptop usually does the same)
@@ -159,6 +163,9 @@ class Wachhund:
         self.same, self.fresh_at = b'', 0.0             # the last picture, and when it was a new one (monotonic)
         self.alive = 0                                  # how many new ones in a row
         self.view, self.view_at = b'', 0.0              # the calm room, and when it was taken (monotonic)
+        self.empty = b''                                # the same from before the first alarm
+        self.glow_at, self.flashes = 0.0, collections.deque(maxlen=FLASHES)     # since when light comes into the dark
+                                                        # room, and when the last short flashes ended (monotonic)
         self.jumped = 0.0                               # the last jump of the light (monotonic)
         self.look_until = self.look_limit = 0.0         # someone looks although it is off
         self.wants = []                                 # photos asked for: (from when, give up at, reply)
@@ -327,7 +334,10 @@ class Wachhund:
                 ev.peak = (look.share, f)
             if f.t - ev.began > RESTLESS:
                 self.quiet_word(ev)
-            if self.blind and (not ev.alarm_at or f.t - ev.alarm_at > STILL):   # movement will do
+        if self.blind and self.somebody_in_the_dark(look, f):
+            ev = self.event or self.begin(f)
+            ev.last = f.t
+            if not ev.alarm_at or f.t - ev.alarm_at > STILL:
                 self.alarm(ev, 'dark', f, brighter(decode(f)), STILL - 10)
         if (self.event or f.t < self.check_until) and f.t - self.detected >= DETECT_EVERY:
             self.detected = f.t
@@ -338,6 +348,31 @@ class Wachhund:
             self.check_view(f)
         if not (self.event or self.blind or self.jumped) and f.t - self.view_at > 10:
             self.view, self.view_at = f.jpeg, f.t
+            if 'person' not in self.louds:
+                self.empty = f.jpeg
+
+    def somebody_in_the_dark(self, look, f):
+        """Nobody can be recognised in a dark room, so movement has to do. But light from outside moves, too: fireworks,
+        lightning, headlights. It only brightens the room and is soon over. Somebody in it darkens a part of it."""
+        if look.glow and (look.moving or look.jump):
+            self.glow_at = self.glow_at or f.t
+        elif self.glow_at and not look.glow:
+            self.flashes.append(f.t)
+            self.glow_at = 0.0
+        if look.body:
+            return True
+        lit = f.t - self.glow_at if self.glow_at else 0.0
+        if lit >= STAYS and self.steady(f, STAYS, 'glow'):
+            self.motion.reset(True, f.jpeg)             # that is what the room looks like now
+            self.glow_at = 0.0
+            return True
+        calm_night = len(self.flashes) < FLASHES or f.t - self.flashes[0] > 1800
+        return lit >= FLICKER and calm_night
+
+    def steady(self, f, seconds, what):
+        """Has the light (or the glow) stayed the same for so long? A lamp does, fireworks don't."""
+        values = [getattr(look, what) for look, p in self.lights if f.t - p.t <= seconds]
+        return bool(values) and min(values) > 0.75 * max(values)
 
     def check_view(self, f):
         """After a jump of the light and after an event: does the camera still look at the same room?"""
@@ -353,8 +388,7 @@ class Wachhund:
         img = decode(f)
         if img is None:
             return
-        hits = [h for h in self.detector(img, self.cfg['alerts']['person_score'])
-                if self.motion.share_in(h.box) >= 0.03 or f.t < self.check_until]       # a coat on a hook never moves
+        hits = [h for h in self.detector(img, self.cfg['alerts']['person_score']) if self.really_there(h.box, f)]
         people = [h for h in hits if h.label == 'person']
         ev = self.event
         if not people:
@@ -375,6 +409,17 @@ class Wachhund:
                       loud=stays)
         if self.bark_at and f.t >= self.bark_at and time.time() >= self.muted_until:
             self.bark(f.t)
+
+    def really_there(self, box, f):
+        """A coat on a hook can look like a person. But it never moves; and if light flashes over it, the light changes
+        all around it as well, and the coat still looks as it did in the calm room."""
+        from motion import seen_before
+        jumped = f.t < self.check_until                 # the light, a moment ago
+        if not jumped and self.motion.share_in(box) < 0.03:
+            return False
+        if not self.empty or not (jumped or self.motion.flickers(box)):
+            return True
+        return not seen_before(self.empty, f.jpeg, box)
 
     def bark(self, now):
         """They are still there, and he hasn't reacted: the laptop warns them, and a little later it howls."""
@@ -424,11 +469,11 @@ class Wachhund:
         if blind == self.blind:
             self.turned = None
             return
-        self.turned = self.turned or f.t
-        if f.t - self.turned < (1.5 if blind else 0.6):
+        self.turned = self.turned or (f.t, *next(x for x in self.lights if f.t - x[1].t <= 2))
+        since, before, picture = self.turned
+        if f.t - since < (1.5 if blind else LAMP) or not (blind or self.steady(f, 2, 'light')):
             return
-        before, picture = next(x for x in self.lights if f.t - x[1].t <= 3.5)
-        self.blind, self.turned = blind, None
+        self.blind, self.turned, self.glow_at = blind, None, 0.0
         self.motion.reset(blind, f.jpeg)                # and what only the fading light seemed to move is forgotten
         sudden = abs(before.light - look.light) > 15 or before.detail > 2 * look.detail
         if blind and sudden:
@@ -530,7 +575,9 @@ class Wachhund:
         self.lights.clear()
         self.louds.clear()
         self.blind, self.turned, self.cam_down, self.low = False, None, False, False
-        self.view, self.jumped, self.fresh_at = b'', 0.0, time.monotonic()
+        self.view, self.empty, self.jumped, self.fresh_at = b'', b'', 0.0, time.monotonic()
+        self.glow_at = 0.0
+        self.flashes.clear()
         (self.plugged, self.level), self.lid = util.power(), util.lid_closed()
         self.awake.hold(True)
         self.outage.set(True)

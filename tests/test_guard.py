@@ -664,6 +664,7 @@ class Pieces(unittest.TestCase):
         from wachhund import Event, Wachhund
         w, said = Wachhund.__new__(Wachhund), []
         w.cfg, w.event, w.check_until, w.louds, w.owner = {'alerts': {'person_score': 0.6}}, None, 0.0, {}, None
+        w.empty = b''
         w.recordings, w.backup, w.bark_at = Path(tempfile.gettempdir()) / 'none', None, None
         w.tell = lambda t, loud=False, **more: said.append((round(clock - 1000), t.split(',')[0], loud))
         w.motion = type('Moved', (), {'share_in': lambda self, box: 1.0})()

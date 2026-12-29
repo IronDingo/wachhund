@@ -128,11 +128,14 @@ the same request; on a real iPhone it is not tried yet.)
 |---|---|
 | a person | rings at once with a photo; silent photos and 20-second clips follow; whoever stays rings again every five minutes |
 | movement in the dark, if the camera can still make it out | rings: it can't tell who it is |
+| fireworks, lightning or headlights that flash into the dark room | usually silent; light that stays there rings after four seconds |
 | the picture goes black, or a light goes on in the dark | rings |
 | someone turns the laptop, so that the camera looks at something else | rings |
 | power unplugged, battery low, lid closed, camera without a picture or hanging | rings |
 | a dog, a cat, any other movement | one silent photo, at most every ten minutes |
 | the laptop is off, stolen or offline while armed, or can't get through to Telegram | the ntfy app rings, usually within 15 minutes, at the latest after 25 |
+
+[Press the bells](https://irondingo.github.io/wachhund/#bells) on the website, and you see what arrives on the phone.
 
 With the ntfy app set up, whatever rings also rings on silent and in Do Not Disturb, again and again for ten minutes, until
 you press a button, send an order, open the live page or unlock the laptop. These rings lie ready at ntfy.sh, so smashing the
@@ -186,12 +189,14 @@ An alarm that fails silently is worse than none, so most of the work went into t
 - **Staged break-ins:** the complete program runs against a sample video and a stand-in for Telegram: a burglar, a dog, a coat on a hook,
   darkness, a crash in the middle, a full disk, no internet.
 - **Hours in seconds:** further tests turn the clock through long nights of guarding.
+- **New Year's Eve:** simulated fireworks flash into a dark room, and over a coat that looks like a person: silence. Then somebody walks
+  through the dark room between two flashes, and it rings.
 - **Old bugs put back:** 27 of them went back into the code, one at a time. The tests caught every one.
 - **Endurance:** 13 staged break-ins within 11 minutes, 13 alarms, 52 clips sent, memory level.
 - **A theft:** the program was cut off in mid-run, as if somebody had taken the laptop. The warning came after 12.8 minutes.
 - **The ring on silent, at the real ntfy.sh:** the first one was accepted after 0.4 seconds, eight more lay ready. After a press of the button
   all of them were taken back within 5 seconds, and none came later.
-- **Not yet:** that ring on a real phone (`/phone` ends with a test on yours), and `/auto` in daily life.
+- **Not yet:** that ring on a real phone (`/phone` ends with a test on yours), `/auto` in daily life, and real fireworks.
 
 You can run all of it yourself, without a camera and without sending anything (a bit over twenty minutes):
 `.venv/bin/python -m unittest discover -s tests`
@@ -218,11 +223,11 @@ Settings are in `config.toml`; after a change, run `systemctl --user restart wac
 
 - [D-FINE](https://github.com/Peterande/D-FINE) small, the detection model (Apache 2.0), as an
   [ONNX file](https://huggingface.co/onnx-community/dfine_s_coco-ONNX) that `setup.sh` downloads
-- the person in the film and in the tests: [Intel's sample videos](https://github.com/intel-iot-devkit/sample-videos) (CC BY 4.0), cut and
+- the person in the film, in the tests and on the website: [Intel's sample videos](https://github.com/intel-iot-devkit/sample-videos) (CC BY 4.0), cut and
   shortened
-- the dachshund in the tests: [a photo by Albert Jankowski](https://commons.wikimedia.org/wiki/File:Animals_002.jpg) (public domain)
+- the dachshund in the tests and on the website: [a photo by Albert Jankowski](https://commons.wikimedia.org/wiki/File:Animals_002.jpg) (public domain)
 - the optional backup: Proton Drive's own command-line tool, downloaded from proton.me when you set it up
-- “Warnung vor dem Laptop” is set in [DINish](https://github.com/playbeing/dinish) (SIL Open Font License 1.1)
+- “Warnung vor dem Laptop” and the website are set in [DINish](https://github.com/playbeing/dinish) (SIL Open Font License 1.1)
 - written together with Claude Code
 
 Wachhund itself is under the [MIT licence](LICENSE). Found a way past the dog? Please

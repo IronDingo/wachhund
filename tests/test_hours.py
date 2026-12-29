@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import cv2
 import numpy as np
 import requests
 
@@ -30,7 +31,7 @@ import sound                        # noqa: E402
 import util                         # noqa: E402
 import wachhund                     # noqa: E402
 from bot import Order                       # noqa: E402
-from clockwork import ROOM, WALL, House     # noqa: E402
+from clockwork import ROOM, WALL, WINDOW, House, beam       # noqa: E402
 
 PERSON = (0.4, 0.2, 0.6, 0.95)
 
@@ -276,6 +277,78 @@ class Hours(unittest.TestCase):
                 for h.view in walk[60:]:
                     h.run(0.125, light=0.06)
                 self.assertEqual([loud for _, loud in h.heard('Movement in the dark')], [True], h.texts())
+
+    def test_flashes(self):
+        """Fireworks, lightning or a car flash into a dark room: nothing rings. Somebody who walks through it meanwhile
+        does, and at once."""
+        for name, room, dark in (('sample room', stage.walk()[0], 0.06), ('painted room', ROOM, 0.1)):
+            with self.subTest(name):
+                h = self.house()
+                h.view = room
+                h.order('arm', 'now')
+                h.run(12, light=dark)
+                for power in (0.15, 0.5, 1.2):
+                    h.flash(dark, power)
+                for k in range(20):                             # headlights wander over the wall
+                    h.run(0.125, light=dark + 0.6 * beam(k / 20, 0.3, 0.1))
+                h.run(2, light=dark)
+                self.assertEqual([text for _, text, loud in h.texts()[2:] if loud], [], h.texts())
+                if room is ROOM:
+                    continue
+                began = h.clock.t - 1000
+                for k, h.view in enumerate(stage.walk()[60::2]):
+                    h.run(0.125, light=dark + 0.5 * np.exp(-(k % 30) / 5) * WINDOW)
+                (at, loud), = h.heard('Movement in the dark')
+                self.assertTrue(loud and at - began < 3, (at - began, loud))
+
+    def test_light_next_door(self):
+        """Light that comes into the dark room and stays, in a part of it or everywhere, and the beam of a torch, even
+        if nobody is to be seen."""
+        def torch(k):
+            return beam(0.5 + 0.35 * np.sin(k / 4), 0.45 + 0.2 * np.sin(k / 3), 0.08)
+        for name, light, soonest, latest in (('a door', lambda k: 0.2 * beam(0, 0.5, 0.2), 3, 6),
+                                             ('everywhere', lambda k: 0.12, 3, 6), ('a torch', torch, 5, 8)):
+            with self.subTest(name):
+                h = self.house()
+                h.view = stage.walk()[0]
+                h.order('arm', 'now')
+                h.run(12, light=0.06)
+                for k in range(8 * latest):
+                    h.run(0.125, light=0.06 + light(k))
+                (at, loud), = h.heard('Movement in the dark')
+                self.assertTrue(loud and soonest < at - 12, (at, loud))
+
+    def test_a_coat_in_flashes(self):
+        """A lamp is on, and light flashes over a coat that looks like a person, for minutes and from everywhere: it
+        stays silent. Somebody who stands before it rings."""
+        h, coat, chance = self.house(), (0.4, 0.3, 0.5, 0.8), np.random.default_rng(11)
+        h.view = stage.walk()[0]
+        h.order('arm', 'now')
+        h.run(16, light=0.5)
+        h.w.detector = lambda img, floor=0.35: [detect.Hit('person', 0.95, h.person or coat)]
+        for power in 7 * (0.2, 0.6, 1.5):
+            where = beam(chance.uniform(0.5, 0.8), chance.uniform(0.3, 0.6), chance.uniform(0.2, 0.5))
+            h.flash(0.5, power * chance.uniform(0.4, 1), int(chance.integers(3, 9)), where, chance.uniform(2, 7))
+        self.assertEqual([text for _, text, loud in h.texts() if loud], [])
+        h.person = PERSON
+        h.run(3, light=0.5)
+        self.assertEqual([loud for _, loud in h.heard('🚨 Person')], [True])
+
+    def test_somebody_was_there_already(self):
+        """Somebody stands in the picture when it is armed, as in everybody's first test. As soon as they wave, it
+        rings."""
+        h, (x, y), n = self.house(), (0.66, 0.34), 0.33
+        h.view = stage.walk()[120]
+        h.w.detector = lambda img, floor=0.35: [detect.Hit('person', 0.95, (0.5, 0.03, 0.68, 0.91))]
+        h.order('arm', 'now')
+        h.run(16)
+        self.assertEqual(h.heard('🚨 Person'), [], 'so far as still as a coat')
+        for k in range(16):
+            up, img = -1 + 0.9 * np.sin(k / 3), stage.walk()[120].copy()
+            hand = int(x * stage.W + n * stage.H * np.cos(up)), int(y * stage.H + n * stage.H * np.sin(up))
+            h.view = cv2.line(img, (int(x * stage.W), int(y * stage.H)), hand, (120, 115, 110), 34, cv2.LINE_AA)
+            h.run(0.125)
+        self.assertEqual([loud for _, loud in h.heard('🚨 Person')], [True])
 
     def test_dusk_and_dawn(self):
         """An evening and a morning in two rooms, one of them with little contrast. A coat hangs there that looks like a

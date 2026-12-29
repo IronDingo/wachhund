@@ -492,7 +492,7 @@ class Coming(Case):
                 h.run(8, light=0.15)
                 h.chat.said.clear()
                 h.run(3, light=0.15, ball=True)
-                h.run(3)
+                h.run(4)
                 for words in ('Movement in the dark', 'A light went on'):
                     self.assertEqual([loud for _, loud in h.heard(words)], [False], h.texts())
                 h.phone = 'here' if him else 'out'
