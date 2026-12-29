@@ -76,7 +76,8 @@ p, li, dd { text-wrap: pretty }
 .why dt { font-weight: 700; font-size: 1.5rem; line-height: 1.22; text-wrap: balance }
 .why dd { max-width: 58ch }
 
-.bells { display: grid; grid-template-columns: 1fr 290px; grid-template-rows: auto 1fr; gap: 24px 52px; margin-top: 36px }
+.bells { display: grid; grid-template-columns: 1fr 290px; grid-template-rows: auto 1fr; gap: 24px 52px; margin-top: 36px;
+         scroll-margin-top: clamp(20px, 100vh - 566px, 170px) }  /* a jump to it shows the whole phone, on a small laptop too */
 .panel { position: relative; list-style: none; margin: 0; padding: 40px 30px; border-radius: 12px; display: grid; grid-template-columns: 1fr 1fr;
          gap: 14px 26px; background: linear-gradient(104deg, #d7d6d0, #bdbbb3 38%, #d2d0c9 58%, #b4b2a9); box-shadow: inset 0 1px 0 #fff9,
          inset 0 -2px 0 #0003, 0 12px 24px #0006 }
@@ -177,6 +178,7 @@ footer p + p { margin-top: .8em }
   .msg img { aspect-ratio: 2.35; object-fit: cover; object-position: 50% 72% }
   .msg p { padding: 6px 10px 7px; font-size: .875rem }
   .keys { display: none }
+  .bell { scroll-margin-top: 384px }
   .steps li { grid-template-columns: 46px minmax(0, 1fr); gap: 0 16px }
   .number { width: 46px; height: 46px; font-size: 1.5rem }
   .type { margin: 22px 0 0 -62px; padding: 16px 18px }
@@ -225,11 +227,11 @@ footer p + p { margin-top: .8em }
   </dl>
 </section>
 
-<section id="bells">
+<section>
   <h2>What makes it bark?</h2>
   <p class="text" style="margin-top:14px"><span class="js-only">Press a bell and see what arrives on your phone. </span>The program wrote these
     messages itself, in front of the sample video.</p>
-  <div class="bells">
+  <div class="bells" id="bells">
     <ul class="panel" aria-label="Doorbells: what could happen">
       <li><button class="bell rings" type="button" data-bell="person" aria-pressed="true"><span class="name">Somebody walks in <small>Rings at once.</small></span><span class="push"></span></button></li>
       <li><button class="bell rings" type="button" data-bell="dark" aria-pressed="false"><span class="name">Somebody moves in the dark <small>Rings at once.</small></span><span class="push"></span></button></li>
@@ -356,17 +358,29 @@ const bells = {
 const make = (tag, props = {}, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e }
 const heads = [$('head').innerHTML, '<i>🔔</i><div><b>ntfy</b><span>your own channel</span></div>']
 const keys = $('chat').querySelector('.keys')
-document.querySelectorAll('.bell').forEach(bell => bell.onclick = () => {
+const buttons = [...document.querySelectorAll('.bell')]
+buttons.forEach(bell => bell.onclick = () => {
   const [photo, alt, text, first, more, kind] = bells[bell.dataset.bell], message = make('div', { className: 'msg new' })
   if (photo) message.append(make('img', { src: `site/${photo}.jpg`, width: 640, height: 360, alt }))
   message.append(kind == 2 ? make('p', {}, make('b', {}, 'Wachhund is silent\n'), text) : make('p', {}, text))
   $('head').innerHTML = heads[+(kind == 2)]
   $('chat').replaceChildren(message, ...(kind == 1 ? [keys] : []))
   $('verdict').replaceChildren(make('b', {}, first), ' ' + more)
-  document.querySelectorAll('.bell').forEach(b => b.setAttribute('aria-pressed', b == bell))
+  buttons.forEach(b => b.setAttribute('aria-pressed', b == bell))
   $('phone').classList.remove('shake')
   if (bell.classList.contains('rings')) { void $('phone').offsetWidth; $('phone').classList.add('shake') }
+  history.replaceState(null, '', '#' + bell.dataset.bell)
 })
+
+// An address like #stolen opens that bell, #bells the first one. It rings as soon as the phone comes into view.
+const visit = () => {
+  const asked = location.hash.slice(1), bell = buttons.find(b => b.dataset.bell == (asked == 'bells' ? 'person' : asked))
+  if (!bell) return
+  if (asked != 'bells') (matchMedia('(max-width: 700px)').matches ? bell : $('bells')).scrollIntoView()
+  new IntersectionObserver((seen, eye) => { if (seen[0].isIntersecting) { eye.disconnect(); bell.click() } }, { threshold: .5 }).observe($('phone'))
+}
+addEventListener('hashchange', visit)
+visit()
 </script>
 </body>
 </html>
