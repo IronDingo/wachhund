@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wachhund: a Linux laptop as a burglar alarm</title>
+<meta name="description" content="Going out? Leave your laptop open, facing the door. If somebody walks in, your phone rings with a photo of them. Free, for Linux laptops with a webcam.">
+<link rel="canonical" href="https://irondingo.github.io/wachhund/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://irondingo.github.io/wachhund/">
+<meta property="og:title" content="Wachhund: beware of the laptop">
+<meta property="og:description" content="Turns a Linux laptop into a burglar alarm. If somebody walks in, your phone rings with a photo of them.">
+<meta property="og:image" content="https://irondingo.github.io/wachhund/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="An enamel sign with a dachshund that is also a laptop. Beware of the laptop.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0f3328">
+<link rel="icon" href="site/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="site/touch.png">
+<link rel="preload" href="site/DINish-Bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="site/DINish-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('js')</script>
+<style>
+/* A garden gate in moss green, an enamel sign on it, and a doorbell panel. The lettering is DIN, as on German signs. */
+@font-face { font-family: DINish; font-weight: 400; font-display: swap; src: url(site/DINish-Regular.woff2) format('woff2') }
+@font-face { font-family: DINish; font-weight: 700; font-display: swap; src: url(site/DINish-Bold.woff2) format('woff2') }
+@font-face { font-family: 'DINish Condensed'; font-weight: 700; font-display: swap;
+             src: url(site/DINishCondensed-Bold.woff2) format('woff2') }
+:root {
+  --moss: #0f3328; --shade: #07201a; --leaf: #1d4f3e; --enamel: #f4f1e6; --ink: #15171c; --red: #b3241c; --soft: #c9d3c8;
+  color-scheme: dark; scroll-behavior: smooth;
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--moss); color: var(--enamel); font: 400 1.1875rem/1.55 DINish, system-ui, 'Noto Sans', sans-serif;
+       -webkit-text-size-adjust: 100% }
+h1, h2, h3, p, ul, ol, dl, dd, figure { margin: 0; padding: 0 }
+h1, h2, h3, .lead, .why dt, .plate, .number { font-family: DINish, 'DIN Alternate', system-ui, sans-serif }
+h2 { font-size: clamp(1.9rem, 1.3rem + 2.2vw, 2.75rem); line-height: 1.1; text-wrap: balance }
+img, video { display: block; max-width: 100%; height: auto }
+a { color: inherit; text-decoration-color: #f4f1e680; text-underline-offset: .2em; text-decoration-thickness: 1px }
+a:hover { text-decoration-color: currentColor }
+:focus-visible { outline: 3px solid var(--enamel); outline-offset: 4px; border-radius: 4px }
+code { font: .86em/1.5 ui-monospace, 'JetBrains Mono', 'DejaVu Sans Mono', Menlo, monospace; font-variant-ligatures: none }
+
+.gate { padding: 74px 20px 80px; border-bottom: 1px solid var(--shade); background:
+  linear-gradient(#2b6a54, #1c4b3b 30%, #11352a) 0 30px / 100% 18px no-repeat,
+  linear-gradient(#2b6a54, #1c4b3b 30%, #11352a) 0 calc(100% - 30px) / 100% 18px no-repeat,
+  repeating-linear-gradient(90deg, #2b6a54 0 2px, var(--leaf) 2px 38px, #143c2f 38px 44px, var(--shade) 44px 62px) }
+.sign { max-width: 1080px; margin: auto }
+.sign img { width: 100%; filter: drop-shadow(0 12px 14px #0007) }
+
+.wrap { max-width: 1040px; margin: auto; padding: 0 24px }
+.wrap > section { padding-top: clamp(72px, 10vw, 120px) }
+.text { max-width: 60ch }
+p, li, dd { text-wrap: pretty }
+.text p + p, .text ul + p { margin-top: 1em }
+
+.hello { display: grid; grid-template-columns: 7fr 5fr; gap: 28px 56px; align-items: end; padding-top: 56px !important }
+.lead { font-weight: 700; font-size: clamp(1.7rem, 1.1rem + 2.5vw, 2.7rem); line-height: 1.16; text-wrap: balance }
+.do { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 26px; margin-top: 26px }
+.plate { display: inline-block; padding: 11px 24px 12px; border-radius: 9px; background: var(--red); color: var(--enamel); font-weight: 700;
+         text-decoration: none; box-shadow: inset 0 0 0 3px var(--red), inset 0 0 0 5px var(--enamel), 0 3px 0 #5e130e }
+.plate:hover { background: #c22a21 }
+.plate:active { transform: translateY(2px); box-shadow: inset 0 0 0 3px var(--red), inset 0 0 0 5px var(--enamel), 0 1px 0 #5e130e }
+
+.film { position: relative; margin-top: 64px }
+.film video { width: 100%; border-radius: 16px; box-shadow: 0 12px 26px #0006 }
+.film figcaption { display: flex; justify-content: space-between; gap: 8px 32px; margin-top: 14px; color: var(--soft); font-size: 1rem }
+.film figcaption span { max-width: 62ch }
+.quiet { flex: none; align-self: start; border: 0; padding: 0; background: none; color: var(--enamel); font: inherit; text-decoration: underline;
+         text-decoration-color: #f4f1e680; text-underline-offset: .2em; cursor: pointer }
+
+.why { margin-top: 44px; display: grid; gap: 40px }
+.why div { display: grid; grid-template-columns: 5fr 7fr; gap: 8px 56px }
+.why dt { font-weight: 700; font-size: 1.5rem; line-height: 1.22; text-wrap: balance }
+.why dd { max-width: 58ch }
+
+.bells { display: grid; grid-template-columns: 1fr 290px; grid-template-rows: auto 1fr; gap: 24px 52px; margin-top: 36px }
+.panel { position: relative; list-style: none; margin: 0; padding: 40px 30px; border-radius: 12px; display: grid; grid-template-columns: 1fr 1fr;
+         gap: 14px 26px; background: linear-gradient(104deg, #d7d6d0, #bdbbb3 38%, #d2d0c9 58%, #b4b2a9); box-shadow: inset 0 1px 0 #fff9,
+         inset 0 -2px 0 #0003, 0 12px 24px #0006 }
+.panel::before, .panel::after { content: ''; position: absolute; left: 14px; right: 14px; height: 12px; background:
+  radial-gradient(circle at 6px 6px, #8a887f 0 5px, #0000 5.5px) left / 12px 12px no-repeat,
+  radial-gradient(circle at 6px 6px, #8a887f 0 5px, #0000 5.5px) right / 12px 12px no-repeat }
+.panel::before { top: 14px }
+.panel::after { bottom: 14px }
+.bell { display: grid; grid-template-columns: 1fr 46px; gap: 12px; align-items: center; width: 100%; padding: 0; border: 0; background: none;
+        color: var(--ink); text-align: left; cursor: pointer; font: 700 1.125rem/1.15 'DINish Condensed', 'DIN Condensed', system-ui, sans-serif }
+.bell:focus-visible { outline-color: var(--ink) }
+.name { display: flex; flex-direction: column; justify-content: center; min-height: 50px; padding: 7px 12px 8px; border-radius: 4px;
+        background: #fbfaf4; box-shadow: inset 0 1px 3px #0006, 0 1px 0 #fff8 }
+.name small { font: 400 .875rem/1.3 DINish, sans-serif }
+.js .name small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.push { width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #f3f2ee, #b9b7ae 62%, #9d9b92);
+        box-shadow: 0 0 0 3px #8f8d84, 0 0 0 4px #fff6, 0 3px 5px 3px #0004; transition: transform .08s }
+.bell:hover .push { background: radial-gradient(circle at 50% 38%, #fff, #c6c4bb 62%, #a9a79e) }
+.bell:active .push { transform: scale(.93) }
+.bell[aria-pressed=true] .push { box-shadow: 0 0 0 3px #fbfaf4, 0 0 0 6px var(--ink) }
+.bell[aria-pressed=true].rings .push { box-shadow: 0 0 0 4px #e0392b, 0 0 0 6px #6f1510 }
+
+.phone { grid-area: 1 / 2 / 3 / 3; width: 290px; height: 544px; padding: 11px; border-radius: 40px; background: var(--ink); box-shadow: 0 0 0 2px #3d434f, 0 14px 28px #0007 }
+.screen { display: flex; flex-direction: column; height: 100%; border-radius: 30px; overflow: hidden; background: #dfe3e0; color: var(--ink);
+          font: .9375rem/1.36 system-ui, 'Noto Sans', 'Noto Color Emoji', sans-serif }
+.head { display: flex; align-items: center; gap: 10px; padding: 13px 15px 10px; background: #fff; border-bottom: 1px solid #c8ccc9 }
+.head img, .head i { width: 38px; height: 38px; border-radius: 50% }
+.head i { display: grid; place-items: center; background: #e9ece9; font-style: normal }
+.head b { display: block; line-height: 1.1; font: 700 1.0625rem/1.2 DINish, sans-serif }
+.head span { font-size: .8125rem; color: #5b625e }
+.chat { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 5px; padding: 12px 10px 14px; min-height: 0 }
+.msg { border-radius: 13px; overflow: hidden; background: #fff; box-shadow: 0 1px 1px #0002 }
+.msg img { width: 100%; aspect-ratio: 16 / 9; background: #cfd3d0 }
+.msg p { padding: 8px 11px 9px; white-space: pre-line; overflow-wrap: anywhere }
+.keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; font-size: .75rem; text-align: center }
+.keys span { grid-column: span 2; padding: 6px 1px; border-radius: 7px; background: #6b7a74; color: #fff; white-space: nowrap }
+.keys span:nth-child(-n + 2) { grid-column: span 3 }
+.verdict { min-height: 3.2em; max-width: 62ch; font-size: 1.25rem; line-height: 1.4 }
+.verdict b { display: block }
+@media (prefers-reduced-motion: no-preference) {
+  .new { animation: come .22s ease-out }
+  .shake { animation: shake .55s linear }
+  @keyframes come { from { transform: translateY(26px); opacity: 0 } }
+  @keyframes shake { 15% { transform: translateX(6px) rotate(1.4deg) } 30% { transform: translateX(-6px) rotate(-1.4deg) }
+                     45% { transform: translateX(5px) rotate(1deg) } 60% { transform: translateX(-5px) rotate(-1deg) } 80% { transform: translateX(2px) } }
+}
+
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(72px, 10vw, 120px) 72px }
+.cant { margin: 22px 0 0; padding: 0; list-style: none; display: grid; gap: 14px }
+.cant li { padding-left: 26px; position: relative }
+.cant li::before { content: ''; position: absolute; left: 0; top: .72em; width: 13px; height: 3px; border-radius: 2px; background: #e0594c }
+
+.steps { list-style: none; margin-top: 40px; display: grid; gap: 40px }
+.steps li { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 0 24px }
+.number { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 8px; background: var(--enamel); color: var(--ink);
+          font-weight: 700; font-size: 1.875rem; line-height: 1; box-shadow: inset 0 0 0 3px var(--enamel), inset 0 0 0 5px var(--ink), 0 4px 7px #0005 }
+.steps h3 { font-size: 1.5rem; line-height: 1.25; margin: 3px 0 6px }
+.steps p { max-width: 58ch }
+.type { position: relative; margin-top: 14px; padding: 20px 22px; border-radius: 10px; background: var(--ink); overflow-x: auto;
+        box-shadow: inset 0 0 0 1px #ffffff1f }
+.type code { display: block; white-space: pre }
+.copy { margin-top: 10px }
+kbd { font: 700 1em DINish, sans-serif; white-space: nowrap }
+.keep { white-space: nowrap }
+
+footer { margin-top: clamp(80px, 11vw, 130px); padding: 40px 0 56px; background: var(--shade); color: var(--soft); font-size: 1rem }
+footer .wrap { display: grid; grid-template-columns: 5fr 7fr; gap: 24px 56px }
+footer ul { list-style: none; display: grid; gap: 6px }
+footer a { color: var(--enamel) }
+footer p + p { margin-top: .8em }
+
+@media (max-width: 960px) {
+  .bells { grid-template-columns: minmax(0, 1fr); justify-items: center }
+  .two { grid-template-columns: minmax(0, 1fr) }
+  .panel { width: 100% }
+  .bells { grid-template-rows: none }
+  .phone { grid-area: auto; order: -2; height: auto }
+  .chat { min-height: 312px }
+  .verdict { order: -1; justify-self: start; min-height: 0 }
+}
+@media (max-width: 700px) {
+  body { font-size: 1.125rem }
+  .gate { padding: 62px 16px 68px }
+  .hello, .why div, footer .wrap { grid-template-columns: minmax(0, 1fr) }
+  .hello { padding-top: 38px !important }
+  .film { margin-top: 48px }
+  .film figcaption { flex-direction: column }
+  .panel { grid-template-columns: minmax(0, 1fr); padding: 36px 18px; gap: 12px }
+  /* the phone stays in view while the bells pass below it */
+  .bells { align-items: start; gap: 18px }
+  .phone { position: sticky; top: 8px; z-index: 1; width: 100%; max-width: 340px; padding: 8px; border-radius: 26px }
+  .screen { border-radius: 19px }
+  .head { display: none }
+  .chat { min-height: 0; height: 236px; padding: 8px; justify-content: center }
+  .msg:has(img) { display: grid; grid-template-columns: 1fr }
+  .msg img { aspect-ratio: 2.35; object-fit: cover; object-position: 50% 72% }
+  .msg p { padding: 6px 10px 7px; font-size: .875rem }
+  .keys { display: none }
+  .steps li { grid-template-columns: 46px minmax(0, 1fr); gap: 0 16px }
+  .number { width: 46px; height: 46px; font-size: 1.5rem }
+  .type { margin: 22px 0 0 -62px; padding: 16px 18px }
+  .type code { white-space: pre-wrap }
+}
+</style>
+</head>
+<body>
+
+<header class="gate">
+  <h1 class="sign"><picture>
+    <source media="(max-width: 700px)" srcset="site/sign-tall.svg" width="664" height="572">
+    <img src="site/sign-wide.svg" width="1280" height="400" alt="Wachhund. Warnung vor dem Laptop: beware of the laptop.">
+  </picture></h1>
+</header>
+
+<main class="wrap">
+
+<section class="hello">
+  <p class="lead">Going out? Leave your laptop open, facing the door. If somebody walks in, your phone rings with a photo of them.</p>
+  <div>
+    <p>Wachhund is a free program for Linux laptops with a webcam. It recognises people on the laptop itself, without a graphics card and
+      without an account at a camera maker. The name is German for watchdog; say <i class="keep">VAHKH-hoont</i>.</p>
+    <p class="do"><a class="plate" href="#set-it-up">Set it up</a> <a href="https://github.com/IronDingo/wachhund">See the code on GitHub</a></p>
+  </div>
+</section>
+
+<figure class="film">
+  <video id="film" src="site/alarm.mp4" poster="site/alarm.jpg" width="1440" height="810" autoplay muted loop playsinline
+    aria-label="Left, what the laptop sees: an empty room, then a woman walks in. Right, a phone: it rings with a photo of her, and three seconds later a clip follows."></video>
+  <figcaption><span>The messages, photos and delays are from a real run of the program. The burglar is from a sample video by Intel.</span>
+    <button class="quiet" id="pause" type="button" hidden>Pause the film</button></figcaption>
+</figure>
+
+<section>
+  <h2>Why a laptop?</h2>
+  <dl class="why">
+    <div><dt>It barks when it is stolen.</dt>
+      <dd>Pull its plug, close it, cover it or turn it away, and your phone rings. Carry it off, and your phone still rings, usually within
+        15 minutes: while it guards, the laptop keeps pushing back a warning at <a href="https://ntfy.sh">ntfy.sh</a>, and once nobody
+        pushes any more, it goes off.</dd></div>
+    <div><dt>It knows you by your password.</dt>
+      <dd>Come home, unlock the laptop, and the alarm is off. No app, no second code. Good laptop.</dd></div>
+    <div><dt>It tells you what is wrong before you leave.</dt>
+      <dd>When you arm it, it sends what it sees. It rings if the room is too dark, the charger is out or the screen isn’t locked.</dd></div>
+  </dl>
+</section>
+
+<section id="bells">
+  <h2>What makes it bark?</h2>
+  <p class="text" style="margin-top:14px"><span class="js-only">Press a bell and see what arrives on your phone. </span>The program wrote these
+    messages itself, in front of the sample video.</p>
+  <div class="bells">
+    <ul class="panel" aria-label="Doorbells: what could happen">
+      <li><button class="bell rings" type="button" data-bell="person" aria-pressed="true"><span class="name">Somebody walks in <small>Rings at once.</small></span><span class="push"></span></button></li>
+      <li><button class="bell rings" type="button" data-bell="dark" aria-pressed="false"><span class="name">Somebody moves in the dark <small>Rings at once.</small></span><span class="push"></span></button></li>
+      <li><button class="bell rings" type="button" data-bell="lamp" aria-pressed="false"><span class="name">A light goes on in the dark <small>Rings after three seconds.</small></span><span class="push"></span></button></li>
+      <li><button class="bell rings" type="button" data-bell="covered" aria-pressed="false"><span class="name">The camera gets covered <small>Rings within two seconds.</small></span><span class="push"></span></button></li>
+      <li><button class="bell rings" type="button" data-bell="turned" aria-pressed="false"><span class="name">The laptop gets turned away <small>Rings.</small></span><span class="push"></span></button></li>
+      <li><button class="bell rings" type="button" data-bell="plug" aria-pressed="false"><span class="name">The plug gets pulled <small>Rings at once.</small></span><span class="push"></span></button></li>
+      <li><button class="bell rings" type="button" data-bell="lid" aria-pressed="false"><span class="name">The lid gets closed <small>Rings at once.</small></span><span class="push"></span></button></li>
+      <li><button class="bell rings" type="button" data-bell="stolen" aria-pressed="false"><span class="name">The laptop gets stolen <small>Rings, usually within 15 minutes.</small></span><span class="push"></span></button></li>
+      <li><button class="bell rings" type="button" data-bell="offline" aria-pressed="false"><span class="name">The internet goes down <small>Rings, usually within 15 minutes.</small></span><span class="push"></span></button></li>
+      <li><button class="bell" type="button" data-bell="dog" aria-pressed="false"><span class="name">The dog gets up <small>One silent photo.</small></span><span class="push"></span></button></li>
+      <li><button class="bell" type="button" data-bell="fireworks" aria-pressed="false"><span class="name">Fireworks flash outside <small>One silent photo.</small></span><span class="push"></span></button></li>
+      <li><button class="bell" type="button" data-bell="home" aria-pressed="false"><span class="name">You come home <small>It switches itself off.</small></span><span class="push"></span></button></li>
+    </ul>
+    <div class="phone" id="phone"><div class="screen">
+      <div class="head" id="head"><img src="site/bot-small.jpg" width="96" height="96" alt=""><div><b>Wachhund</b><span>your own Telegram bot</span></div></div>
+      <div class="chat" id="chat">
+        <div class="msg"><img src="site/person.jpg" width="640" height="360" alt="The sample room. A red frame marks the woman who has walked in."><p>🚨 Person, 20:56:16</p></div>
+        <div class="keys" aria-hidden="true"><span>👁 Live</span><span>🔓 Disarm</span><span>🔔 Siren</span><span>🗣 Warning</span><span>🔕 Mute</span></div>
+      </div>
+    </div></div>
+    <p class="verdict" id="verdict" aria-live="polite"><b>Rings at once.</b> Silent photos and 20-second clips follow.</p>
+  </div>
+</section>
+
+<section class="two">
+<div class="text">
+  <h2>Doesn’t bite</h2>
+  <p style="margin-top:14px">It has its limits. These four matter most; the others are on the
+    <a href="https://github.com/IronDingo/wachhund/security">security page</a>.</p>
+  <ul class="cant">
+    <li>It needs light. In dim light it notices movement but recognises nobody, and in a nearly black room it notices nothing. Leave a lamp on.</li>
+    <li>It watches one room.</li>
+    <li>It calls no police, and it is no certified alarm system.</li>
+    <li>While the internet is down it can’t send anything. It sends everything afterwards, and in the meantime the ntfy app rings.</li>
+  </ul>
+</div>
+<div class="text">
+  <h2>Who sees the pictures?</h2>
+  <p style="margin-top:14px">You do, in your own Telegram chat. The laptop keeps at most 3 GB of recordings, for 30 days. If you like, a copy of every alarm goes to
+    your Proton Drive, encrypted before it leaves the laptop.</p>
+  <p>Telegram’s servers can read what a bot sends, as with every bot. ntfy.sh learns in a few words what rings and when, but never gets a
+    picture. Sound is never recorded.</p>
+  <p>Tell your visitors about the camera, and switch it off when somebody is with you.</p>
+</div>
+</section>
+
+<section id="set-it-up">
+  <h2>Set it up</h2>
+  <p class="text" style="margin-top:14px">You need a laptop with Linux and a webcam, and Telegram on your phone.</p>
+  <ol class="steps">
+    <li><span class="number">1</span><div><h3>Fetch it</h3>
+      <div class="type" tabindex="0" role="region" aria-label="Commands"><code id="commands">git clone https://github.com/<wbr>IronDingo/<wbr>wachhund
+cd wachhund
+sh setup.sh</code></div>
+      <button class="quiet copy" id="copy" type="button" hidden>Copy the three lines</button></div></li>
+    <li><span class="number">2</span><div><h3>Answer its questions</h3>
+      <p>It names the packages that are missing and never runs <code>sudo</code> itself. Then it helps you make a Telegram bot of your own, finds the
+        camera, and rings your phone. Don’t skip that test: the very first real alarm went unheard.</p></div></li>
+    <li><span class="number">3</span><div><h3>Let it ring on silent, too</h3>
+      <p>Send <kbd>/phone</kbd> to your bot. With the free app ntfy it also rings in Do Not Disturb, and when the laptop itself is gone.</p></div></li>
+    <li><span class="number">4</span><div><h3>Go out</h3>
+      <p>Laptop open and plugged in, facing the door, a lamp on. Send <kbd>/arm</kbd>. The laptop locks itself, you have 60 seconds to leave, and then a
+        photo of the room arrives. When you come home, unlock the laptop.</p></div></li>
+  </ol>
+  <p class="text" style="margin-top:40px">It is built on Arch with Omarchy. On Ubuntu, Fedora and Debian it was installed and tested in containers; GNOME and KDE Plasma were
+    only tried with a stand-in. If you try it on one of them, please <a href="https://github.com/IronDingo/wachhund/issues">say how it went</a>.
+    All orders and settings are in <a href="https://github.com/IronDingo/wachhund#readme">the manual</a>.</p>
+</section>
+
+</main>
+
+<footer><div class="wrap">
+  <ul>
+    <li><a href="https://github.com/IronDingo/wachhund">Code and manual</a> (MIT licence)</li>
+    <li><a href="https://github.com/IronDingo/wachhund/releases">Versions</a></li>
+    <li><a href="https://github.com/IronDingo/wachhund/issues">Questions and faults</a></li>
+    <li><a href="https://github.com/IronDingo/wachhund/security">Found a way past the dog?</a></li>
+  </ul>
+  <div>
+    <p>The room and the person are from <a href="https://github.com/intel-iot-devkit/sample-videos">Intel’s sample videos</a> (CC BY 4.0, shortened).
+      The dachshund is cut out of <a href="https://commons.wikimedia.org/wiki/File:Animals_002.jpg">a photo by Albert Jankowski</a> (public domain).
+      The lettering is <a href="https://github.com/playbeing/dinish">DINish</a> (<a href="site/DINish-OFL.txt">Open Font License</a>).</p>
+    <p>This page sets no cookies, counts nobody and loads nothing from other sites. GitHub hosts it and sees your internet address.</p>
+  </div>
+</div></footer>
+
+<script>
+const $ = id => document.getElementById(id), calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+const film = $('film'), pause = $('pause')
+const label = () => { pause.textContent = film.paused ? 'Play the film' : 'Pause the film' }
+pause.hidden = false
+if (calm) { film.removeAttribute('autoplay'); film.pause() }
+film.onplay = film.onpause = label
+label()
+pause.onclick = () => film.paused ? film.play() : film.pause()
+
+if (navigator.clipboard) {
+  $('copy').hidden = false
+  $('copy').onclick = async () => {
+    await navigator.clipboard.writeText($('commands').textContent)
+    $('copy').textContent = 'Copied'
+    setTimeout(() => { $('copy').textContent = 'Copy the three lines' }, 2000)
+  }
+}
+
+const gone = 'No sign of life from the laptop since 28.12. 20:57. It is off or stolen, or it has no power, no internet or no way to Telegram. It was armed.'
+const room = 'The sample room, empty.'
+const bells = {
+  person: ['person', 'The sample room. A red frame marks the woman who has walked in.', '🚨 Person, 20:56:16', 'Rings at once.', 'Silent photos and 20-second clips follow.', 1],
+  dark: ['dark', 'The dark room, made brighter. Somebody stands in it.', '🚨 Movement in the dark, 20:56:16', 'Rings at once.', 'It can’t tell who it is, so any movement of a body will do.', 1],
+  lamp: ['lamp', room, '💡 A light went on in the dark flat, 20:56:19', 'Rings after three seconds.', 'By then it is sure that the light stays on.', 0],
+  covered: ['armed', room, '⚫ The picture went black at once, 20:56:17: the light went off, or something covers the camera. This is the last good picture.', 'Rings within two seconds.', 'You get the last picture from before.', 0],
+  turned: ['turned', 'A wall and a piece of the window: not the room any more.', '🔀 The camera sees something else now, 20:56:18: someone moved the laptop, or the light changed completely.', 'Rings.', 'The photo shows what it is facing now.', 0],
+  plug: ['armed', room, '🔌 Power gone, 20:56:16: unplugged, or a power cut. Battery 80 %.', 'Rings at once.', 'The battery carries the laptop on, and it keeps watching.', 0],
+  lid: ['armed', room, '💻 Someone closed the laptop, 20:56:16. The camera is blind now.', 'Rings at once.', 'The laptop stays awake all the same.', 0],
+  stolen: ['', '', gone, 'Rings, usually within 15 minutes.', 'This one comes from ntfy.sh, because the laptop can’t send it any more. Taking the laptop doesn’t take back the photos it has sent.', 2],
+  offline: ['', '', gone, 'Rings, usually within 15 minutes.', 'What the laptop sees in the meantime arrives as soon as it is back online.', 2],
+  dog: ['dog', 'A dachshund trots through the sample room.', '🐕 Dog, 20:56:16', 'Stays silent.', 'You get one photo, at most every ten minutes.', 0],
+  fireworks: ['fireworks', 'The dark sample room, lit from the right for a moment.', 'Movement, nobody recognised, 20:56:12', 'Stays silent.', 'Light from outside only makes a dark room brighter. Somebody in it makes a part of it darker.', 0],
+  home: ['', '', '⚪ Disarmed: the laptop was unlocked with your password at 23:11:17. The camera is off.\nArmed since Mon 18:02: nothing happened.', 'Switches itself off, and tells you.', 'If it wasn’t you who unlocked it, you know now.', 0]
+}
+const make = (tag, props = {}, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e }
+const heads = [$('head').innerHTML, '<i>🔔</i><div><b>ntfy</b><span>your own channel</span></div>']
+const keys = $('chat').querySelector('.keys')
+document.querySelectorAll('.bell').forEach(bell => bell.onclick = () => {
+  const [photo, alt, text, first, more, kind] = bells[bell.dataset.bell], message = make('div', { className: 'msg new' })
+  if (photo) message.append(make('img', { src: `site/${photo}.jpg`, width: 640, height: 360, alt }))
+  message.append(kind == 2 ? make('p', {}, make('b', {}, 'Wachhund is silent\n'), text) : make('p', {}, text))
+  $('head').innerHTML = heads[+(kind == 2)]
+  $('chat').replaceChildren(message, ...(kind == 1 ? [keys] : []))
+  $('verdict').replaceChildren(make('b', {}, first), ' ' + more)
+  document.querySelectorAll('.bell').forEach(b => b.setAttribute('aria-pressed', b == bell))
+  $('phone').classList.remove('shake')
+  if (bell.classList.contains('rings')) { void $('phone').offsetWidth; $('phone').classList.add('shake') }
+})
+</script>
+</body>
+</html>
