@@ -239,7 +239,7 @@ footer p + p { margin-top: .8em }
       <li><button class="bell rings" type="button" data-bell="stolen" aria-pressed="false"><span class="name">The laptop gets stolen <small>Rings, usually within 15 minutes.</small></span><span class="push"></span></button></li>
       <li><button class="bell rings" type="button" data-bell="offline" aria-pressed="false"><span class="name">The internet goes down <small>Rings, usually within 15 minutes.</small></span><span class="push"></span></button></li>
       <li><button class="bell" type="button" data-bell="dog" aria-pressed="false"><span class="name">The dog gets up <small>One silent photo.</small></span><span class="push"></span></button></li>
-      <li><button class="bell" type="button" data-bell="fireworks" aria-pressed="false"><span class="name">Fireworks flash outside <small>One silent photo.</small></span><span class="push"></span></button></li>
+      <li><button class="bell" type="button" data-bell="fireworks" aria-pressed="false"><span class="name">Fireworks flash outside <small>One silent photo, usually. Only simulated so far.</small></span><span class="push"></span></button></li>
       <li><button class="bell" type="button" data-bell="home" aria-pressed="false"><span class="name">You come home <small>It switches itself off.</small></span><span class="push"></span></button></li>
     </ul>
     <div class="phone" id="phone"><div class="screen">
@@ -348,7 +348,7 @@ const bells = {
   stolen: ['', '', gone, 'Rings, usually within 15 minutes.', 'This one comes from ntfy.sh, because the laptop can’t send it any more. Taking the laptop doesn’t take back the photos it has sent.', 2],
   offline: ['', '', gone, 'Rings, usually within 15 minutes.', 'What the laptop sees in the meantime arrives as soon as it is back online.', 2],
   dog: ['dog', 'A dachshund trots through the sample room.', '🐕 Dog, 20:56:16', 'Stays silent.', 'You get one photo, at most every ten minutes.', 0],
-  fireworks: ['fireworks', 'The dark sample room, lit from the right for a moment.', 'Movement, nobody recognised, 20:56:12', 'Stays silent.', 'Light from outside only makes a dark room brighter. Somebody in it makes a part of it darker.', 0],
+  fireworks: ['fireworks', 'The dark sample room, lit from the right for a moment.', 'Movement, nobody recognised, 20:56:12', 'Usually stays silent.', 'Light from outside only makes a dark room brighter. Somebody in it makes a part of it darker. So far the laptop has only met simulated fireworks.', 0],
   home: ['', '', '⚪ Disarmed: the laptop was unlocked with your password at 23:11:17. The camera is off.\nArmed since Mon 18:02: nothing happened.', 'Switches itself off, and tells you.', 'If it wasn’t you who unlocked it, you know now.', 0]
 }
 const make = (tag, props = {}, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e }

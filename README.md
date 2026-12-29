@@ -128,7 +128,7 @@ the same request; on a real iPhone it is not tried yet.)
 |---|---|
 | a person | rings at once with a photo; silent photos and 20-second clips follow; whoever stays rings again every five minutes |
 | movement in the dark, if the camera can still make it out | rings: it can't tell who it is |
-| fireworks, lightning or headlights that flash into the dark room | usually silent; light that stays there rings after four seconds |
+| fireworks, lightning or headlights that flash into the dark room | usually silent (tried with simulated fireworks only); light that stays there rings after four seconds |
 | the picture goes black, or a light goes on in the dark | rings |
 | someone turns the laptop, so that the camera looks at something else | rings |
 | power unplugged, battery low, lid closed, camera without a picture or hanging | rings |
