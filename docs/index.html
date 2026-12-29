@@ -43,12 +43,19 @@ a:hover { text-decoration-color: currentColor }
 :focus-visible { outline: 3px solid var(--enamel); outline-offset: 4px; border-radius: 4px }
 code { font: .86em/1.5 ui-monospace, 'JetBrains Mono', 'DejaVu Sans Mono', Menlo, monospace; font-variant-ligatures: none }
 
-.gate { padding: 74px 20px 80px; border-bottom: 1px solid var(--shade); background:
+.gate { position: relative; padding: 74px 20px 80px; border-bottom: 1px solid var(--shade); background:
   linear-gradient(#2b6a54, #1c4b3b 30%, #11352a) 0 30px / 100% 18px no-repeat,
   linear-gradient(#2b6a54, #1c4b3b 30%, #11352a) 0 calc(100% - 30px) / 100% 18px no-repeat,
   repeating-linear-gradient(90deg, #2b6a54 0 2px, var(--leaf) 2px 38px, #143c2f 38px 44px, var(--shade) 44px 62px) }
 .sign { max-width: 1080px; margin: auto }
 .sign img { width: 100%; filter: drop-shadow(0 12px 14px #0007) }
+/* a doorbell on the lower rail, so that nobody has to scroll to find the bells */
+.try { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: auto 40px; gap: 12px;
+       align-items: center; padding: 7px 10px 7px 8px; border-radius: 9px; background: linear-gradient(104deg, #d7d6d0, #bdbbb3 38%, #d2d0c9 58%, #b4b2a9);
+       box-shadow: inset 0 1px 0 #fff9, inset 0 -2px 0 #0003, 0 6px 12px #0007; color: var(--ink); text-decoration: none; white-space: nowrap;
+       font: 700 1.1875rem/1 'DINish Condensed', 'DIN Condensed', system-ui, sans-serif }
+.try .name { min-height: 40px; padding: 4px 13px 5px }
+.try .push { width: 40px; height: 40px }
 
 .wrap { max-width: 1040px; margin: auto; padding: 0 24px }
 .wrap > section { padding-top: clamp(72px, 10vw, 120px) }
@@ -96,8 +103,8 @@ html:not(.js) .js-only { display: none }
 .js .name small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .push { width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #f3f2ee, #b9b7ae 62%, #9d9b92);
         box-shadow: 0 0 0 3px #8f8d84, 0 0 0 4px #fff6, 0 3px 5px 3px #0004; transition: transform .08s }
-.bell:hover .push { background: radial-gradient(circle at 50% 38%, #fff, #c6c4bb 62%, #a9a79e) }
-.bell:active .push { transform: scale(.93) }
+.bell:hover .push, .try:hover .push { background: radial-gradient(circle at 50% 38%, #fff, #c6c4bb 62%, #a9a79e) }
+.bell:active .push, .try:active .push { transform: scale(.93) }
 .bell[aria-pressed=true] .push { box-shadow: 0 0 0 3px #fbfaf4, 0 0 0 6px var(--ink) }
 .bell[aria-pressed=true].rings .push { box-shadow: 0 0 0 4px #e0392b, 0 0 0 6px #6f1510 }
 
@@ -163,6 +170,9 @@ footer p + p { margin-top: .8em }
 @media (max-width: 700px) {
   body { font-size: 1.125rem }
   .gate { padding: 62px 16px 68px }
+  .try { bottom: 15px; grid-template-columns: auto 34px; font-size: 1.0625rem }
+  .try .name { min-height: 34px }
+  .try .push { width: 34px; height: 34px }
   .hello, .why div, footer .wrap { grid-template-columns: minmax(0, 1fr) }
   .hello { padding-top: 38px !important }
   .film { margin-top: 48px }
@@ -196,6 +206,7 @@ footer p + p { margin-top: .8em }
     <source media="(max-width: 700px)" srcset="site/sign-tall.svg" width="664" height="572">
     <img src="site/sign-wide.svg" width="1280" height="400" alt="Wachhund. Warnung vor dem Laptop: beware of the laptop.">
   </picture></h1>
+  <a class="try" href="#bells"><span class="name">Try it: somebody walks in</span><span class="push"></span></a>
 </header>
 
 <main class="wrap">
