@@ -6,7 +6,8 @@
 </p>
 
 **Wachhund turns a Linux laptop into a burglar alarm.** It watches the room through the webcam, recognises people on the
-laptop itself, and makes your phone ring with a photo. The name is German for watchdog; say *VAHKH-hoont*.
+laptop itself, and makes your phone ring with a photo. [Press a doorbell](https://irondingo.github.io/wachhund/#bells) and see
+what would arrive. The name is German for watchdog; say *VAHKH-hoont*.
 
 <p align="center">
   <img src="docs/alarm.gif" width="760" alt="A person walks into the room. The phone rings with a photo of them, and a clip follows three seconds later.">
