@@ -129,7 +129,7 @@ the same request; on a real iPhone it is not tried yet.)
 |---|---|
 | a person | rings at once with a photo; silent photos and 20-second clips follow; whoever stays rings again every five minutes |
 | movement in the dark, if the camera can still make it out | rings: it can't tell who it is; then, for almost five minutes, whoever comes in is only a silent photo (with a lamp on: one minute) |
-| fireworks, lightning or headlights that flash into the dark room | usually silent (tried with simulated fireworks only); light that stays there rings after four seconds |
+| fireworks, lightning or headlights that flash into the dark room | single flashes: usually silent; if it all starts at once, out of a quiet night, it rings after about six seconds with nobody there (both tried with simulated fireworks only); light that stays there rings after four seconds |
 | the picture goes black, or a light goes on in the dark | rings |
 | someone turns the laptop, so that the camera looks at something else | rings |
 | power unplugged, battery low, lid closed, camera without a picture or hanging | rings |
@@ -192,7 +192,8 @@ An alarm that fails silently is worse than none, so most of the work went into t
   darkness, a crash in the middle, a full disk, no internet.
 - **Hours in seconds:** further tests turn the clock through long nights of guarding.
 - **New Year's Eve:** simulated fireworks flash into a dark room, and over a coat that looks like a person: silence. Then somebody walks
-  through the dark room between two flashes, and it rings.
+  through the dark room between two flashes, and it rings. Flashes without a pause, out of a quiet night, ring as well, with
+  nobody there. That was tried separately and isn't among these tests yet.
 - **Old bugs put back:** 27 of them went back into the code, one at a time. The tests caught every one.
 - **Endurance:** 13 staged break-ins within 11 minutes, 13 alarms, 52 clips sent, memory level.
 - **A theft:** the program was cut off in mid-run, as if somebody had taken the laptop. The warning came after 12.8 minutes.

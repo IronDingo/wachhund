@@ -20,8 +20,9 @@
 - It is no certified alarm system, it calls no police, and it sees one room. It needs light: in dim light it notices
   movement but recognises nobody, and in a nearly black room it notices nothing.
 - In a dark room it goes by what gets darker, because whoever is there stands before something. Light alone rings only
-  if it stays for four seconds, or flickers for six in a night without other flashes. So the beam of a torch may pass
-  for headlights until its owner is in the picture. Leave a lamp on: then it recognises people.
+  if it stays for four seconds, or flickers for six in a night without other flashes. So fireworks that start all at
+  once ring with nobody there, and the beam of a torch may pass for headlights until its owner is in the picture. Leave
+  a lamp on: then it recognises people.
 - After it has rung for movement in the dark, it doesn't ring for the next one for almost five minutes. Whoever comes in
   then, even after a false ring, is only a silent photo. With `/phone` the first ring repeats until you react, but no
   new one starts. With a lamp on it is one minute, so leave a lamp on.
