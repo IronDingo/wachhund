@@ -189,8 +189,8 @@ not that it doesn't exist. When a laptop is a good camera at all, and when to bu
 
 An alarm that fails silently is worse than none, so most of the work went into the ways it could stay silent.
 
-- **Staged break-ins:** the complete program runs against a sample video and a stand-in for Telegram: a burglar, a dog, a coat on a hook,
-  darkness, a crash in the middle, a full disk, no internet.
+- **Staged break-ins:** the complete program runs against a sample video and a stand-in for Telegram: somebody walks in, a dog, a coat on
+  a hook, darkness, a crash in the middle, a full disk, no internet.
 - **Hours in seconds:** further tests turn the clock through long nights of guarding.
 - **New Year's Eve:** simulated fireworks flash into a dark room, and over a coat that looks like a person: silence. Then somebody walks
   through the dark room between two flashes, and it rings. Flashes without a pause, out of a quiet night, ring as well, with
