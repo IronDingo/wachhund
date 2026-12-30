@@ -229,8 +229,8 @@ Settings are in `config.toml`; after a change, run `systemctl --user restart wac
 
 - [D-FINE](https://github.com/Peterande/D-FINE) small, the detection model (Apache 2.0), as an
   [ONNX file](https://huggingface.co/onnx-community/dfine_s_coco-ONNX) that `setup.sh` downloads
-- the person in the film, in the tests and on the website: [Intel's sample videos](https://github.com/intel-iot-devkit/sample-videos) (CC BY 4.0), cut and
-  shortened
+- the person in the film, in the tests and on the website: [Intel's sample videos](https://github.com/intel-iot-devkit/sample-videos)
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), cut and shortened
 - the dachshund in the tests and on the website: [a photo by Albert Jankowski](https://commons.wikimedia.org/wiki/File:Animals_002.jpg) (public domain)
 - the optional backup: Proton Drive's own command-line tool, downloaded from proton.me when you set it up
 - “Warnung vor dem Laptop” and the website are set in [DINish](https://github.com/playbeing/dinish) (SIL Open Font License 1.1)
