@@ -98,7 +98,8 @@ alarm either.
 | `/ring` | a test: does your phone ring? |
 
 The same works in a terminal: `wachhund arm`, `wachhund status`, and so on. So it also works on a key; in Hyprland for example with
-`bind = SUPER SHIFT, L, exec, wachhund arm`.
+`bind = SUPER SHIFT, L, exec, wachhund arm`. On Omarchy 4 the line goes into `~/.config/hypr/bindings.lua` and reads
+`o.bind("SUPER + SHIFT + L", "Arm Wachhund", "wachhund arm")` (taken from Omarchy's source, not tried yet).
 
 ### By itself
 
