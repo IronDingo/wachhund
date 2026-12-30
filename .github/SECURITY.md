@@ -22,6 +22,9 @@
 - In a dark room it goes by what gets darker, because whoever is there stands before something. Light alone rings only
   if it stays for four seconds, or flickers for six in a night without other flashes. So the beam of a torch may pass
   for headlights until its owner is in the picture. Leave a lamp on: then it recognises people.
+- After it has rung for movement in the dark, it doesn't ring for the next one for almost five minutes. Whoever comes in
+  then, even after a false ring, is only a silent photo. With `/phone` the first ring repeats until you react, but no
+  new one starts. With a lamp on it is one minute, so leave a lamp on.
 - While light flashes into a lit room, whatever looks as it did in the calm room counts as a thing, like a coat on a
   hook. So somebody who was in the picture already when you armed it doesn't ring then until they take a step.
 - Whoever knows the password of your laptop, or has your unlocked phone, can switch it off. So can anybody where the
