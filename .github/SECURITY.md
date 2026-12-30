@@ -45,7 +45,9 @@
 - If a disk is encrypted but opens by itself (with the laptop's TPM chip) and Wachhund doesn't notice that, a restart
   switches it off. Set `unlock_disarms = false` in `config.toml` if yours does.
 - Telegram's servers can read what the bot sends. ntfy.sh learns in a few words what rings and when (“Person,
-  20:57:03”), but not whose or where, and never gets a picture. Apple or Google pass these messages on to your phone.
+  20:57:03”), but no name, and it never gets a picture. Its logs keep your internet address and the time of every
+  request for up to 60 days. The laptop writes every eight minutes, so they show when it was on guard. Apple or Google
+  pass these messages on to your phone.
 - Whoever knows the name of your ntfy channel can read those words, make your phone ring and end the ringing. The
   alarm itself they can't switch off. The name is random and lies in `state/ntfy-topic`.
 - ntfy.sh takes 250 messages a day from one internet address. Behind a VPN you share that with strangers. If nothing is

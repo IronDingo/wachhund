@@ -135,13 +135,14 @@ the same request; on a real iPhone it is not tried yet.)
 | someone turns the laptop, so that the camera looks at something else | rings |
 | power unplugged, battery low, lid closed, camera without a picture or hanging | rings |
 | a dog, a cat, any other movement | one silent photo, at most every ten minutes |
-| the laptop is off, stolen or offline while armed, or can't get through to Telegram | the ntfy app rings, usually within 15 minutes, at the latest after 25 |
+| the laptop is off, stolen or offline while armed, or can't get through to Telegram | the ntfy app rings, once, usually within 15 minutes, at the latest after 25 |
 
 [Press the bells](https://irondingo.github.io/wachhund/#bells) on the website, and you see what arrives on the phone.
 
 With the ntfy app set up, whatever rings also rings on silent and in Do Not Disturb, again and again for ten minutes, until
 you press a button, send an order, open the live page or unlock the laptop. These rings lie ready at ntfy.sh, so smashing the
-laptop doesn't end them. A note about the program itself, such as a full disk, rings in Telegram only.
+laptop doesn't end them. Only the warning that the laptop itself is gone is a single message, so it sounds once. A note about the program itself,
+such as a full disk, rings in Telegram only.
 
 It can also bark by itself: set `bark_after_seconds` in `config.toml`, and when somebody is there and you don't react, the
 laptop warns them aloud, and then its siren goes off. That is off by default, because of the neighbours.
@@ -161,8 +162,9 @@ Doesn't bite. Sends photos.
 - **The live page:** only devices signed in to your own Tailscale account, and each of them can also switch the alarm off. If you lose
   one, remove it there. Nothing is open to the internet.
 - **Proton Drive**, if you want it: encrypted before it leaves the laptop, kept for 30 days.
-- **ntfy.sh:** learns in a few words what rings and when, like “Person, 20:57:03”, or that a warning is due. Never a picture, not who
-  or where. The channel's name is random.
+- **ntfy.sh:** learns in a few words what rings and when, like “Person, 20:57:03”, or that a warning is due. Never a picture, and no
+  name; the channel's is random. But its logs keep your internet address and the time of every request for up to 60 days ([its privacy
+  page](https://docs.ntfy.sh/privacy/)), and as the laptop writes every eight minutes, they show when it was on guard.
 - **Microsoft:** nothing. The detection library would report usage data there by default; Wachhund switches that off.
 - **Sound is never recorded.** In Germany, secretly recording a conversation is a crime (§ 201 StGB), and pictures from inside a home are
   protected as well (§ 201a StGB). Tell visitors about the camera, switch it off when somebody is with you, and look up the law where
