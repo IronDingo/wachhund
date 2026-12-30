@@ -21,8 +21,8 @@ Over the real internet, handing a photo to Telegram took 1.1 seconds.</sub></p>
 
 ## Why a laptop?
 
-You already own one, and it has what a bought camera lacks: a battery, a processor that can tell a person from a cat, a
-loudspeaker, and a lock that opens only for you.
+You already own one, and it brings everything along: a battery, a processor that can tell a person from a cat, a loudspeaker,
+and a lock that opens only for you.
 
 - **It barks when it is stolen.** Unplug it, close it, cover it or turn it away, and your phone rings. Carry it off, and your
   phone still rings, usually within 15 minutes: while armed, the laptop keeps pushing back a warning at
